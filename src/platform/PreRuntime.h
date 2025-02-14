@@ -1,5 +1,5 @@
 /*
- * Original Code (C) Copyright Renesas Electronics Corporation 2023
+ * Original Code (C) Copyright Renesas Electronics Corporation 2025
  *　
  *  *1 DRP-AI TVM is powered by EdgeCortix MERA(TM) Compiler Framework.
  *
@@ -61,6 +61,9 @@
 #include <cmath>
 
 #include <builtin_fp16.h>
+
+#include "rclcpp/rclcpp.hpp" // For ROS2 logger
+
 /***********************************************************************************************************************
 * Macro
 ***********************************************************************************************************************/
@@ -165,8 +168,8 @@
 #define FORMAT_RGB_STR      ("RGB")
 #define FORMAT_UNKNOWN_STR  ("UNKNOWN")
 /* Format in string. Only used when DEBUG_LOG is ON */
-static const std::unordered_map<uint16_t, std::string> format_string_table = 
-{ 
+static const std::unordered_map<uint16_t, std::string> format_string_table =
+{
     {FORMAT_YUYV_422, FORMAT_YUYV_422_STR},
     {FORMAT_YVYU_422 , FORMAT_YVYU_422_STR},
     {FORMAT_UYUV_422 , FORMAT_UYUV_422_STR},
@@ -188,7 +191,7 @@ static const std::unordered_map<uint16_t, std::string> format_string_table =
 };
 
 /*If FORMAT_* >> BIT_YUV is 1, YUV420.
-  If 0, YUV422. 
+  If 0, YUV422.
   >1 otherwise.*/
 #define BIT_YUV             (12)
 
@@ -404,14 +407,16 @@ class PreRuntime {
         bool crop_included      = false;
         bool resize_included    = false;
         bool normalize_included = false;
-        
+
         /*Since ADRCONV cannot delete just any entry, a means to reconfigure everything became necessary.*/
         uint64_t start_addr_v2h;
         uint64_t mapped_in_addr_v2h;
 
+        rclcpp::Logger logger_;
+
         /*Supported Format*/
-        const uint16_t supported_format_in[17] = 
-        { 
+        const uint16_t supported_format_in[17] =
+        {
             FORMAT_YUYV_422,
             FORMAT_YVYU_422,
             FORMAT_UYUV_422,
@@ -428,13 +433,13 @@ class PreRuntime {
             FORMAT_IMC4_420,
             FORMAT_GRAY,
             FORMAT_RGB,
-            FORMAT_BGR 
+            FORMAT_BGR
         };
-        const uint16_t supported_format_out[3] = 
-        { 
-            FORMAT_GRAY, 
-            FORMAT_RGB, 
-            FORMAT_BGR 
+        const uint16_t supported_format_out[3] =
+        {
+            FORMAT_GRAY,
+            FORMAT_RGB,
+            FORMAT_BGR
         };
         /*Functions*/
         uint8_t ReadAddrmapTxt(std::string addr_file);
@@ -449,7 +454,7 @@ class PreRuntime {
         uint8_t ParseParamInfo(const std::string info_file);
         uint8_t LoadParamInfo();
         uint8_t UpdateParamToDynamic(uint32_t start_addr);
-        
+
         int8_t  UpdateParamData(const s_preproc_param_t param);
         int8_t  UpdateWeightData(const s_preproc_param_t param);
 

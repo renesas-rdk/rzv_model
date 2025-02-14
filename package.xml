@@ -4,7 +4,7 @@
   <name>rzv_model</name>
   <version>0.0.1</version>
   <description>AI model for Renesas RZV MPU</description>
-  <maintainer email="baoan.du.xj@renesas.com">baoandu</maintainer>
+  <maintainer email="baoan.du.xj@renesas.com">Baoan Du</maintainer>
   <license>Apache License 2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

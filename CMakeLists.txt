@@ -11,16 +11,26 @@ find_package(rclcpp REQUIRED)
 
 # create target
 add_library(${PROJECT_NAME} SHARED
-  src/rzv_model.cpp
+  src/platform/MeraDrpRuntimeWrapper.cpp
+  src/platform/PreRuntimeV2H.cpp
+  src/base_model.cpp
+  src/hrnet_model.cpp
 )
 
 # include directories
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/util>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/platform>
+  $<INSTALL_INTERFACE:include>
+)
+target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:/usr/include/renesas>
   $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
-  $<INSTALL_INTERFACE:include>
+  $<BUILD_INTERFACE:$ENV{TVM_HOME}/include>
+  $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/dlpack/include>
+  $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/dmlc-core/include>
+  $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/compiler-rt>
 )
 
 # ROS2 dependencies

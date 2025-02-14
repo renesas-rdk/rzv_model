@@ -1,6 +1,6 @@
 /*
  * Original Code (C) Copyright Edgecortix, Inc. 2022
- * Modified Code (C) Copyright Renesas Electronics Corporation 2023　
+ * Modified Code (C) Copyright Renesas Electronics Corporation 2025　
  *
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements.  See the NOTICE file
@@ -21,6 +21,7 @@
  *
 */
 #include <tvm/runtime/module.h>
+#include "rclcpp/rclcpp.hpp" // For ROS2 logger
 
 enum class InOutDataType {
   FLOAT32,
@@ -52,4 +53,6 @@ class MeraDrpRuntimeWrapper {
   int device_type;
   int device_id;
   tvm::runtime::Module mod;
+
+  rclcpp::Logger logger_;
 };
