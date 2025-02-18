@@ -17,14 +17,17 @@ add_library(${PROJECT_NAME} SHARED
   src/hrnet_model.cpp
 )
 
+# suppress warnings for wrapper files
+set_source_files_properties(src/platform/MeraDrpRuntimeWrapper.cpp PROPERTIES COMPILE_OPTIONS -w)
+set_source_files_properties(src/platform/PreRuntimeV2H.cpp PROPERTIES COMPILE_OPTIONS -w)
+
 # include directories
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/util>
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/platform>
   $<INSTALL_INTERFACE:include>
 )
-target_include_directories(${PROJECT_NAME} PUBLIC
+target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/platform>
   $<BUILD_INTERFACE:/usr/include/renesas>
   $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
   $<BUILD_INTERFACE:$ENV{TVM_HOME}/include>
