@@ -3,6 +3,7 @@
 #include <unistd.h>  // for open/close
 #include <fcntl.h>   // for O_RDWR
 #include "rzv_model/base_model.hpp"
+#include <rcpputils/filesystem_helper.hpp>
 
 #include <linux/drpai.h>
 
@@ -140,13 +141,14 @@ public:
 
   bool load_preprocess(const std::string& model_path)
   {
-    if (model_path.find("preprocess") == std::string::npos)
+    rcpputils::fs::path preprocess_path = rcpputils::fs::path(model_path) / "preprocess";
+    if (!rcpputils::fs::is_directory(preprocess_path))
     {
-      RCLCPP_INFO(logger_, "No preprocess found");
+      RCLCPP_INFO(logger_, "No preprocess found in %s", model_path.c_str());
       return true;
     }
 
-    if (g_pre_runtime->Load(model_path + "/preprocess") != 0)
+    if (g_pre_runtime->Load(preprocess_path.string()) != 0)
     {
       RCLCPP_ERROR(logger_, "Failed to load preprocess");
       return false;
@@ -157,6 +159,13 @@ public:
 
   bool load_inference(const std::string& model_path)
   {
+    rcpputils::fs::path deploy_path = rcpputils::fs::path(model_path) / "deploy.so";
+    if (!rcpputils::fs::exists(deploy_path))
+    {
+      RCLCPP_ERROR(logger_, "No model files (deploy.so, etc) found in %s", model_path.c_str());
+      return false;
+    }
+
     uint64_t start_addr = drpai_.get_start_addr();
     if (start_addr == 0)
     {
@@ -195,12 +204,6 @@ std::unique_ptr<ModelResult> BaseModel::run(const cv::Mat& input_image)
 
 bool BaseModel::load(const std::string& model_path)
 {
-  if (model_path.empty())
-  {
-    RCLCPP_ERROR(pimpl_->logger_, "Model path is empty");
-    return false;
-  }
-
   return pimpl_->load_preprocess(model_path) && pimpl_->load_inference(model_path);
 }
 
