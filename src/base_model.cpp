@@ -5,7 +5,10 @@
 #include "rzv_model/base_model.hpp"
 #include <rcpputils/filesystem_helper.hpp>
 
+// Renesas specific
 #include <linux/drpai.h>
+#include <mmngr_user_public.h>
+#include <mmngr_buf_user_public.h>
 
 // Suppress warnings from DRPAI headers
 #pragma GCC diagnostic push
@@ -22,6 +25,16 @@ namespace
 static PreRuntime* g_pre_runtime = new PreRuntime();
 static MeraDrpRuntimeWrapper* g_drp_runtime = new MeraDrpRuntimeWrapper();
 }  // namespace
+
+// define a DMA buffer type
+struct DmaBuffer
+{
+  uint32_t index;
+  uint32_t buffer_fd;
+  uint32_t size;
+  uint32_t physical_address;
+  void* memory;
+};
 
 class BaseModel::Impl
 {
@@ -140,6 +153,60 @@ public:
   Drpai drpai_;
   cv::Mat output_tensors_;
   bool drpai_preprocess_loaded_ = false;
+  bool drpai_model_loaded_ = false;
+
+  std::unique_ptr<DmaBuffer> allocate_dma_buffer(const uint32_t size)
+  {
+    auto dma_buffer = std::make_unique<DmaBuffer>();
+    if (!dma_buffer)
+    {
+      RCLCPP_ERROR(logger_, "Failed to allocate DMA buffer");
+      return nullptr;
+    }
+
+    MMNGR_ID memory_id;
+    uint32_t physical_addr;
+    void* virtual_addr;
+    int dma_fd;
+
+    dma_buffer->size = size;
+    mmngr_alloc_in_user_ext(&memory_id, dma_buffer->size, &physical_addr, &virtual_addr, MMNGR_VA_SUPPORT_CACHED, NULL);
+    if (!virtual_addr)
+    {
+      RCLCPP_ERROR(logger_, "Failed to map virtual memory");
+      return nullptr;
+    }
+
+    memset(virtual_addr, 0, dma_buffer->size);
+    dma_buffer->index = memory_id;
+    dma_buffer->memory = virtual_addr;
+    dma_buffer->physical_address = physical_addr;
+    mmngr_export_start_in_user_ext(&memory_id, dma_buffer->size, physical_addr, &dma_fd, NULL);
+    dma_buffer->buffer_fd = dma_fd;
+
+    return dma_buffer;
+  }
+
+  void free_dma_buffer(std::unique_ptr<DmaBuffer>& dma_buffer)
+  {
+    if (!dma_buffer)
+    {
+      RCLCPP_DEBUG(logger_, "Attempted to free null DMA buffer");
+      return;
+    }
+    mmngr_free_in_user_ext(dma_buffer->index);
+    dma_buffer.reset();
+  }
+
+  void flush_dma_buffer(std::unique_ptr<DmaBuffer>& dma_buffer)
+  {
+    if (!dma_buffer)
+    {
+      RCLCPP_DEBUG(logger_, "Attempted to flush null DMA buffer");
+      return;
+    }
+    mmngr_flush(dma_buffer->index, 0, dma_buffer->size);
+  }
 
   bool load_preprocess(const std::string& model_path)
   {
@@ -165,6 +232,8 @@ public:
 
   bool load_inference(const std::string& model_path)
   {
+    drpai_model_loaded_ = false;
+
     rcpputils::fs::path deploy_path = rcpputils::fs::path(model_path) / "deploy.so";
     if (!rcpputils::fs::exists(deploy_path))
     {
@@ -184,6 +253,8 @@ public:
       RCLCPP_ERROR(logger_, "Failed to load model");
       return false;
     }
+
+    drpai_model_loaded_ = true;
     RCLCPP_INFO(logger_, "Model loaded: %s", model_path.c_str());
     return true;
   }
@@ -257,6 +328,11 @@ rclcpp::Logger& BaseModel::get_logger()
 
 std::unique_ptr<ModelResult> BaseModel::run(const cv::Mat& input_image)
 {
+  if (!pimpl_->drpai_model_loaded_)
+  {
+    RCLCPP_ERROR(get_logger(), "Model not loaded");
+    return nullptr;
+  }
   cv::Mat processed = this->preprocess(input_image);
   auto raw_output = this->inference(processed);
   return this->postprocess(raw_output);
@@ -273,23 +349,33 @@ cv::Mat BaseModel::preprocess(const cv::Mat& input_image)
 
   if (pimpl_->drpai_preprocess_loaded_)
   {
-    s_preproc_param_t in_param;
-    void* out_data;
-    uint32_t out_size;
+    // copy input image to DMA buffer for DRPAI preprocess
+    uint32_t max_size_wi_paddding = input_image.cols * input_image.cols * 4;
+    auto dma_buffer = pimpl_->allocate_dma_buffer(max_size_wi_paddding);
+    if (!dma_buffer)
+    {
+      RCLCPP_ERROR(get_logger(), "Failed to allocate DMA buffer");
+      return preporcessed;
+    }
+    memcpy(dma_buffer->memory, input_image.ptr(), input_image.total() * input_image.elemSize());
+    pimpl_->flush_dma_buffer(dma_buffer);
 
+    s_preproc_param_t in_param;
     in_param.pre_in_shape_w = input_image.cols;
     in_param.pre_in_shape_h = input_image.rows;
-    in_param.pre_in_addr = input_image.ptr<float>();
+    in_param.pre_in_addr = dma_buffer->physical_address;
 
-    if (g_pre_runtime->Pre(&in_param, &out_data, &out_size) > 0)
+    void* output_data;
+    uint32_t output_size;
+    if (g_pre_runtime->Pre(&in_param, &output_data, &output_size) > 0)
     {
       RCLCPP_ERROR(get_logger(), "Failed to do DRPAI preprocess");
-      return preporcessed;
     }
     else
     {
-      preporcessed = cv::Mat(1, out_size / sizeof(float), CV_32F, out_data);
+      preporcessed = cv::Mat(1, output_size / sizeof(float), CV_32F, output_data);
     }
+    pimpl_->free_dma_buffer(dma_buffer);
   }
   else
   {
