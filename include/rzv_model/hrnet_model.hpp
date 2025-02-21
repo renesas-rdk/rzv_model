@@ -24,8 +24,6 @@ public:
   ~HRNetModel() override;
 
 protected:
-  cv::Mat preprocess(const cv::Mat& input_image) override;
-  cv::Mat inference(const cv::Mat& processed) override;
   std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) override;
 
 private:
