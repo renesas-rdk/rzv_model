@@ -344,14 +344,14 @@ rclcpp::Logger& BaseModel::get_logger()
   return pimpl_->logger_;
 }
 
-std::unique_ptr<ModelResult> BaseModel::run(const cv::Mat& input_image)
+std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
 {
   if (!pimpl_->drpai_model_loaded_)
   {
     RCLCPP_ERROR(get_logger(), "Model not loaded");
     return nullptr;
   }
-  cv::Mat processed = this->preprocess(input_image);
+  cv::Mat processed = this->preprocess(input);
   auto raw_output = this->inference(processed);
   return this->postprocess(raw_output);
 }
@@ -361,39 +361,39 @@ bool BaseModel::load(const std::string& model_path)
   return pimpl_->load_preprocess(model_path) && pimpl_->load_inference(model_path);
 }
 
-cv::Mat BaseModel::preprocess(const cv::Mat& input_image)
+cv::Mat BaseModel::preprocess(const ModelInput& input)
 {
-  cv::Mat preporcessed;
+  cv::Mat preprocessed;
 
   if (pimpl_->drpai_preprocess_loaded_)
   {
-    // copy input image to DMA buffer for DRPAI preprocess
+    // Copy the original image to DMA buffer and drpai will do the ROI cropping
     auto& dma_buffer = pimpl_->drpai_buffer_;
-    memcpy(dma_buffer->memory, input_image.ptr(), input_image.total() * input_image.elemSize());
+    memcpy(dma_buffer->memory, input.original_image.ptr(),
+           input.original_image.total() * input.original_image.elemSize());
     pimpl_->flush_dma_buffer(dma_buffer);
 
-    s_preproc_param_t in_param;
-    in_param.pre_in_shape_w = input_image.cols;
-    in_param.pre_in_shape_h = input_image.rows;
-    in_param.pre_in_addr = dma_buffer->physical_address;
+    // TODO: Update ROI parameters to DRPAI preprocess
 
     void* output_data;
     uint32_t output_size;
+    s_preproc_param_t in_param;
+    in_param.pre_in_addr = dma_buffer->physical_address;
     if (g_pre_runtime->Pre(&in_param, &output_data, &output_size) > 0)
     {
       RCLCPP_ERROR(get_logger(), "Failed to do DRPAI preprocess");
     }
     else
     {
-      preporcessed = cv::Mat(1, output_size / sizeof(float), CV_32F, output_data);
+      preprocessed = cv::Mat(1, output_size / sizeof(float), CV_32F, output_data);
     }
   }
   else
   {
-    preporcessed = input_image;
+    preprocessed = input.original_image(input.roi);
   }
 
-  return preporcessed;
+  return preprocessed;
 }
 
 cv::Mat BaseModel::inference(const cv::Mat& processed)
@@ -404,6 +404,11 @@ cv::Mat BaseModel::inference(const cv::Mat& processed)
   pimpl_->get_result();
 
   return pimpl_->output_tensors_;
+}
+
+bool BaseModel::is_preprocess_loaded() const
+{
+  return pimpl_->drpai_preprocess_loaded_;
 }
 
 }  // namespace rzv_model

@@ -10,23 +10,30 @@ struct ModelResult
   virtual ~ModelResult() = default;
 };
 
+struct ModelInput
+{
+  cv::Mat original_image;
+  cv::Rect roi;
+};
+
 class BaseModel
 {
 public:
   explicit BaseModel();
   virtual ~BaseModel();
 
-  // Prevent copying
   BaseModel(const BaseModel&) = delete;
   BaseModel& operator=(const BaseModel&) = delete;
 
-  std::unique_ptr<ModelResult> run(const cv::Mat& input_image);
+  std::unique_ptr<ModelResult> run(const ModelInput& input);
   virtual bool load(const std::string& model_path);
 
 protected:
-  virtual cv::Mat preprocess(const cv::Mat& input_image);
+  virtual cv::Mat preprocess(const ModelInput& input);
   virtual cv::Mat inference(const cv::Mat& processed);
   virtual std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) = 0;
+
+  bool is_preprocess_loaded() const;
   rclcpp::Logger& get_logger();
 
 private:
