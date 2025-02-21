@@ -7,8 +7,14 @@
 
 // Renesas specific
 #include <linux/drpai.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include <mmngr_user_public.h>
 #include <mmngr_buf_user_public.h>
+#ifdef __cplusplus
+}
+#endif
 
 // Suppress warnings from DRPAI headers
 #pragma GCC diagnostic push
