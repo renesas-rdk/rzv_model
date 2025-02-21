@@ -10,6 +10,7 @@ struct KeyPoint
   float y;
   float confidence;
   int class_id;
+  bool is_valid{ true };
 };
 
 struct KeyPointResult : public ModelResult

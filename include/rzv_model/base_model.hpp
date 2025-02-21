@@ -8,6 +8,7 @@ namespace rzv_model
 struct ModelResult
 {
   virtual ~ModelResult() = default;
+  float score = 0.0f;
 };
 
 struct ModelInput
