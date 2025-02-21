@@ -44,7 +44,6 @@ ament_target_dependencies(${PROJECT_NAME}
 # Non-ROS2 dependencies
 set(RENESAS_LIB_PATH "/usr/lib/aarch64-linux-gnu/renesas")
 target_link_libraries(${PROJECT_NAME}
-  ${RENESAS_LIB_PATH}/libopencv_imgproc.so
   ${RENESAS_LIB_PATH}/libopencv_core.so
   ${RENESAS_LIB_PATH}/libmmngr.so
   ${RENESAS_LIB_PATH}/libmmngrbuf.so
