@@ -49,6 +49,15 @@ public:
     {
       RCLCPP_INFO(logger_, "DRPAI device initialized successfully");
     }
+
+    if (drpai_buffer_ == nullptr)
+    {
+      RCLCPP_ERROR(logger_, "Failed to allocate DMA buffer");
+    }
+  }
+  ~Impl()
+  {
+    free_dma_buffer(drpai_buffer_);
   }
 
   class Drpai
@@ -149,8 +158,11 @@ public:
     int fd_;
   };
 
+  static constexpr uint32_t DRPAI_BUFFER_SIZE = 1920 * 1920 * 4;
+
   rclcpp::Logger logger_;
   Drpai drpai_;
+  std::unique_ptr<DmaBuffer> drpai_buffer_ = allocate_dma_buffer(DRPAI_BUFFER_SIZE);
   cv::Mat output_tensors_;
   bool drpai_preprocess_loaded_ = false;
   bool drpai_model_loaded_ = false;
@@ -350,13 +362,7 @@ cv::Mat BaseModel::preprocess(const cv::Mat& input_image)
   if (pimpl_->drpai_preprocess_loaded_)
   {
     // copy input image to DMA buffer for DRPAI preprocess
-    uint32_t max_size_wi_paddding = input_image.cols * input_image.cols * 4;
-    auto dma_buffer = pimpl_->allocate_dma_buffer(max_size_wi_paddding);
-    if (!dma_buffer)
-    {
-      RCLCPP_ERROR(get_logger(), "Failed to allocate DMA buffer");
-      return preporcessed;
-    }
+    auto& dma_buffer = pimpl_->drpai_buffer_;
     memcpy(dma_buffer->memory, input_image.ptr(), input_image.total() * input_image.elemSize());
     pimpl_->flush_dma_buffer(dma_buffer);
 
@@ -375,7 +381,6 @@ cv::Mat BaseModel::preprocess(const cv::Mat& input_image)
     {
       preporcessed = cv::Mat(1, output_size / sizeof(float), CV_32F, output_data);
     }
-    pimpl_->free_dma_buffer(dma_buffer);
   }
   else
   {
