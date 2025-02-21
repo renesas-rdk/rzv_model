@@ -24,14 +24,18 @@ public:
   ~HRNetModel() override;
 
 protected:
+  cv::Mat preprocess(const ModelInput& input) override;
   std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) override;
 
 private:
   const int input_height_ = 256;
   const int input_width_ = 192;
   const int num_joints_ = 17;
+  const int output_height_ = 64;
+  const int output_width_ = 48;
   const float confidence_threshold_ = 0.3f;
 
+  cv::Rect current_roi_;
   cv::Size input_size_;
   float scale_factor_;
   cv::Point2f offset_;
