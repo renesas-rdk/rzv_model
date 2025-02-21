@@ -24,7 +24,7 @@ public:
   virtual bool load(const std::string& model_path);
 
 protected:
-  virtual cv::Mat preprocess(const cv::Mat& input_image) = 0;
+  virtual cv::Mat preprocess(const cv::Mat& input_image);
   virtual cv::Mat inference(const cv::Mat& processed);
   virtual std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) = 0;
   rclcpp::Logger& get_logger();
