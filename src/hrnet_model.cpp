@@ -1,11 +1,47 @@
 #include "rzv_model/hrnet_model.hpp"
+#include <ament_index_cpp/get_package_prefix.hpp>
 
 namespace rzv_model
 {
 
-HRNetModel::HRNetModel() : BaseModel(), input_size_(input_width_, input_height_)
+HRNetModel::HRNetModel(const std::string& model_path) : BaseModel(), input_size_(input_width_, input_height_)
 {
-  RCLCPP_INFO(get_logger(), "HRNet model initialized");
+  RCLCPP_INFO(get_logger(), "HRNetModel initialized");
+
+  // Use provided path or determine default path
+  std::string path_to_use = model_path.empty() ? default_model_path() : model_path;
+
+  if (path_to_use.empty())
+  {
+    RCLCPP_WARN(get_logger(), "No valid model path found, model will not be loaded automatically");
+  }
+  else
+  {
+    RCLCPP_INFO(get_logger(), "Loading HRNet model from: %s", path_to_use.c_str());
+    if (!load(path_to_use))
+    {
+      RCLCPP_ERROR(get_logger(), "Failed to load HRNet model from: %s", path_to_use.c_str());
+    }
+  }
+}
+
+std::string HRNetModel::default_model_path()
+{
+  // Try to find model using environment or package paths
+  try
+  {
+    // First attempt: Use package share directory
+    std::string install_dir = ament_index_cpp::get_package_prefix("rzv_model");
+    std::string model_path = install_dir + "/lib/rzv_model/config/models/hrnetv2";
+    return model_path;
+  }
+  catch (const std::exception& e)
+  {
+    RCLCPP_WARN(get_logger(), "Failed to find model using package prefix: %s", e.what());
+  }
+
+  // Fallback to empty string if all methods fail
+  return "";
 }
 
 HRNetModel::~HRNetModel() = default;

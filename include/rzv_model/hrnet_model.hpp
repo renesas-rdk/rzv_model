@@ -21,7 +21,7 @@ struct KeyPointResult : public ModelResult
 class HRNetModel : public BaseModel
 {
 public:
-  explicit HRNetModel();
+  explicit HRNetModel(const std::string& model_path = "");
   ~HRNetModel() override;
 
 protected:
@@ -40,6 +40,8 @@ private:
   cv::Size input_size_;
   float scale_factor_;
   cv::Point2f offset_;
+
+  std::string default_model_path();
 };
 
 }  // namespace rzv_model
