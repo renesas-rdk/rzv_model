@@ -250,7 +250,6 @@ public:
     }
 
     drpai_preprocess_loaded_ = true;
-    RCLCPP_INFO(logger_, "Preprocess loaded: %s", model_path.c_str());
     return true;
   }
 
@@ -279,7 +278,6 @@ public:
     }
 
     drpai_model_loaded_ = true;
-    RCLCPP_INFO(logger_, "Model loaded: %s", model_path.c_str());
     return true;
   }
 
@@ -654,9 +652,6 @@ public:
                   RCLCPP_WARN(logger_, "Output index %d out of range", corrected_idx);
                 }
               }
-
-              RCLCPP_INFO(logger_, "Successfully parsed %d input(s) and %zu output(s) from model JSON",
-                          shape_info_.input_shape.empty() ? 0 : 1, shape_info_.output_shapes.size());
             }
           }
         }
@@ -689,17 +684,13 @@ bool BaseModel::load(const std::string& model_path)
       RCLCPP_ERROR(get_logger(), "No model path provided and no default path available");
       return false;
     }
-    RCLCPP_INFO(get_logger(), "Using default model path: %s", path_to_use.c_str());
   }
 
-  // Load the model files
   bool load_success = pimpl_->load_model(path_to_use);
 
-  // If model loaded successfully, extract model-specific parameters
   if (load_success && !pimpl_->shape_info_.input_shape.empty())
   {
     extract_model_specific_shapes(pimpl_->shape_info_);
-    RCLCPP_INFO(get_logger(), "Model parameters extracted successfully");
   }
 
   return load_success;

@@ -4,9 +4,8 @@
 namespace rzv_model
 {
 
-HRNetModel::HRNetModel() : BaseModel(), input_size_(input_width_, input_height_), scale_factor_(1.0f)
+HRNetModel::HRNetModel() : BaseModel()
 {
-  // Basic initialization
   RCLCPP_INFO(get_logger(), "HRNet model instance created with default settings");
 }
 
@@ -27,7 +26,7 @@ std::string HRNetModel::get_default_model_path() const
     // Don't try to log from a const method that gets called during static/global initialization
     // This can cause issues with rclcpp logger not being fully initialized yet
     // RCLCPP_WARN(get_logger(), "Failed to find model using package prefix: %s", e.what());
-    return "";  // Just return empty string on error, don't try to log
+    return "";
   }
 
   // Fallback to empty string if all methods fail
@@ -36,14 +35,15 @@ std::string HRNetModel::get_default_model_path() const
 
 void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
 {
-  // Update HRNet specific parameters based on shape info
+  // Try to extract input dimensions from the input shape
   if (!shape_info.input_shape.empty())
   {
+    int input_channels = shape_info.input_channels();
     input_height_ = shape_info.input_height();
     input_width_ = shape_info.input_width();
-    input_size_ = cv::Size(input_width_, input_height_);
 
-    RCLCPP_INFO(get_logger(), "Updated input dimensions from model: %dx%d", input_width_, input_height_);
+    RCLCPP_INFO(get_logger(), "Extracted HRNet input parameters: %dx%dx%d", input_channels, input_width_,
+                input_height_);
   }
 
   // Try to extract num_joints and output dimensions from the output shapes
@@ -58,8 +58,8 @@ void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
       output_height_ = output_shape[2];
       output_width_ = output_shape[3];
 
-      RCLCPP_INFO(get_logger(), "Extracted HRNet-specific parameters: num_joints=%d, output_size=%dx%d", num_joints_,
-                  output_width_, output_height_);
+      RCLCPP_INFO(get_logger(), "Extracted HRNet output parameters: num_joints=%d, output_size=%dx%d",
+                  num_joints_, output_width_, output_height_);
     }
   }
 }

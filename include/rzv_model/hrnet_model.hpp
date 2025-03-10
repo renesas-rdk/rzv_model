@@ -34,14 +34,13 @@ protected:
 private:
   // Default values used if model inspection fails
   int input_height_ = 256;
-  int input_width_ = 192;
-  int num_joints_ = 17;
+  int input_width_ = 256;
+  int num_joints_ = 21;
   int output_height_ = 64;
-  int output_width_ = 48;
+  int output_width_ = 64;
   float confidence_threshold_ = 0.3f;
 
   cv::Rect current_roi_;
-  cv::Size input_size_;
   float scale_factor_;
   cv::Point2f offset_;
 };
