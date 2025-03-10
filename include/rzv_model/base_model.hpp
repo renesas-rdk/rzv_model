@@ -1,6 +1,8 @@
 #pragma once
 
 #include <opencv2/opencv.hpp>
+#include <vector>
+#include <string>
 #include "rclcpp/rclcpp.hpp"
 
 namespace rzv_model
@@ -17,22 +19,51 @@ struct ModelInput
   cv::Rect roi;
 };
 
+struct ModelShapeInfo
+{
+  std::vector<int64_t> input_shape;
+  std::string input_dtype;
+  std::vector<std::vector<int64_t>> output_shapes;
+  std::vector<std::string> output_dtypes;
+
+  int input_height() const
+  {
+    return input_shape.size() >= 3 ? static_cast<int>(input_shape[2]) : 0;
+  }
+
+  int input_width() const
+  {
+    return input_shape.size() >= 4 ? static_cast<int>(input_shape[3]) : 0;
+  }
+
+  int input_channels() const
+  {
+    return input_shape.size() >= 2 ? static_cast<int>(input_shape[1]) : 0;
+  }
+};
+
 class BaseModel
 {
 public:
-  explicit BaseModel();
+  explicit BaseModel(const std::string& model_path = "");
   virtual ~BaseModel();
 
+  // Disable copy and assignment
   BaseModel(const BaseModel&) = delete;
   BaseModel& operator=(const BaseModel&) = delete;
 
   std::unique_ptr<ModelResult> run(const ModelInput& input);
-  virtual bool load(const std::string& model_path);
+
+  const ModelShapeInfo& get_shape_info() const;
+
+  void initialize();
 
 protected:
   virtual cv::Mat preprocess(const ModelInput& input);
   virtual cv::Mat inference(const cv::Mat& processed);
   virtual std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) = 0;
+
+  virtual void extract_model_specific_shapes(const ModelShapeInfo& shape_info);
 
   bool is_preprocess_loaded() const;
   rclcpp::Logger& get_logger();

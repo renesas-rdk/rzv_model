@@ -4,23 +4,48 @@
 namespace rzv_model
 {
 
-HRNetModel::HRNetModel(const std::string& model_path) : BaseModel(), input_size_(input_width_, input_height_)
+HRNetModel::HRNetModel(const std::string& model_path)
+  : BaseModel(model_path.empty() ? default_model_path() : model_path)
+  , input_size_(input_width_, input_height_)
+  , scale_factor_(1.0f)
 {
-  RCLCPP_INFO(get_logger(), "HRNetModel initialized");
+  // Call initialize to safely handle virtual function calls after constructor
+  initialize();
 
-  // Use provided path or determine default path
-  std::string path_to_use = model_path.empty() ? default_model_path() : model_path;
-
-  if (path_to_use.empty())
+  // Rest of your initialization code
+  if (!get_shape_info().input_shape.empty())
   {
-    RCLCPP_WARN(get_logger(), "No valid model path found, model will not be loaded automatically");
+    input_size_ = cv::Size(input_width_, input_height_);
   }
-  else
+
+  // Continue with model initialization
+  RCLCPP_INFO(get_logger(), "HRNet model initialized with input dimensions: %dx%d, num_joints: %d", input_width_,
+              input_height_, num_joints_);
+}
+
+void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
+{
+  // Update HRNet specific parameters based on shape info
+  if (!shape_info.input_shape.empty())
   {
-    RCLCPP_INFO(get_logger(), "Loading HRNet model from: %s", path_to_use.c_str());
-    if (!load(path_to_use))
+    input_height_ = shape_info.input_height();
+    input_width_ = shape_info.input_width();
+  }
+
+  // Try to extract num_joints and output dimensions from the output shapes
+  if (!shape_info.output_shapes.empty())
+  {
+    const auto& output_shape = shape_info.output_shapes[0];
+
+    // For HRNet, output shape is typically [batch, num_joints, height, width]
+    if (output_shape.size() >= 4)
     {
-      RCLCPP_ERROR(get_logger(), "Failed to load HRNet model from: %s", path_to_use.c_str());
+      num_joints_ = output_shape[1];
+      output_height_ = output_shape[2];
+      output_width_ = output_shape[3];
+
+      RCLCPP_INFO(get_logger(), "Extracted HRNet-specific parameters: num_joints=%d, output_size=%dx%d", num_joints_,
+                  output_width_, output_height_);
     }
   }
 }

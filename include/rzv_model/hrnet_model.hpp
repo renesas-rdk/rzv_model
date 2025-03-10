@@ -28,13 +28,16 @@ protected:
   cv::Mat preprocess(const ModelInput& input) override;
   std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) override;
 
+  void extract_model_specific_shapes(const ModelShapeInfo& shape_info) override;
+
 private:
-  const int input_height_ = 256;
-  const int input_width_ = 192;
-  const int num_joints_ = 17;
-  const int output_height_ = 64;
-  const int output_width_ = 48;
-  const float confidence_threshold_ = 0.3f;
+  // Default values used if model inspection fails
+  int input_height_ = 256;
+  int input_width_ = 192;
+  int num_joints_ = 17;
+  int output_height_ = 64;
+  int output_width_ = 48;
+  float confidence_threshold_ = 0.3f;
 
   cv::Rect current_roi_;
   cv::Size input_size_;
