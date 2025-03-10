@@ -34,7 +34,7 @@ namespace
 {
 static PreRuntime* g_pre_runtime = new PreRuntime();
 static MeraDrpRuntimeWrapper* g_drp_runtime = new MeraDrpRuntimeWrapper();
-}
+}  // namespace
 
 struct DmaBuffer
 {
@@ -48,9 +48,9 @@ struct DmaBuffer
 class BaseModel::Impl
 {
 public:
-  Impl(const std::string& model_path) : logger_(rclcpp::get_logger("Model"))
+  Impl() : logger_(rclcpp::get_logger("Model"))
   {
-    RCLCPP_INFO(logger_, "Initializing model from path: %s", model_path.empty() ? "(default)" : model_path.c_str());
+    RCLCPP_INFO(logger_, "Initializing model base");
 
     if (!drpai_.initialize())
     {
@@ -169,7 +169,7 @@ public:
     int fd_;
   };
 
-  static constexpr uint32_t DRPAI_BUFFER_SIZE = 1920 * 1920 * 4; // Max size supported
+  static constexpr uint32_t DRPAI_BUFFER_SIZE = 1920 * 1920 * 4;  // Max size supported
 
   rclcpp::Logger logger_;
   Drpai drpai_;
@@ -283,6 +283,43 @@ public:
     return true;
   }
 
+  bool load_model(const std::string& model_path)
+  {
+    RCLCPP_INFO(logger_, "Loading model from path: %s", model_path.c_str());
+
+    // Check if model path exists and is a directory
+    if (!rcpputils::fs::exists(model_path) || !rcpputils::fs::is_directory(model_path))
+    {
+      RCLCPP_ERROR(logger_, "Model path does not exist or is not a directory: %s", model_path.c_str());
+      return false;
+    }
+
+    // First load and parse the model JSON to extract shape information
+    if (!inspect_model_shapes(model_path))
+    {
+      RCLCPP_WARN(logger_, "Failed to parse model shapes from JSON, using defaults");
+      // Continue loading even if shape inspection fails
+    }
+
+    // Load preprocessing if available
+    bool preprocess_success = load_preprocess(model_path);
+    if (!preprocess_success)
+    {
+      RCLCPP_WARN(logger_, "Failed to load preprocessing module, software preprocessing will be used");
+      // Continue without preprocessing
+    }
+
+    // Load the inference model (this is required)
+    if (!load_inference(model_path))
+    {
+      RCLCPP_ERROR(logger_, "Failed to load inference model");
+      return false;
+    }
+
+    RCLCPP_INFO(logger_, "Model loaded successfully from: %s", model_path.c_str());
+    return true;
+  }
+
   float convert_float16_to_float32(uint16_t a)
   {
     return __extendXfYf2__<uint16_t, uint16_t, 10, float, uint32_t, 23>(a);
@@ -341,26 +378,31 @@ public:
   {
     std::string json_path = model_path + "/deploy.json";
     // Try alternative JSON names if the default is not found
-    if (!std::ifstream(json_path).good()) {
+    if (!std::ifstream(json_path).good())
+    {
       // Check for deploy_rtmpose.json
       json_path = model_path + "/deploy_rtmpose.json";
-      if (!std::ifstream(json_path).good()) {
+      if (!std::ifstream(json_path).good())
+      {
         // Check for deploy_mp.json
         json_path = model_path + "/deploy_mp.json";
       }
     }
 
     std::ifstream json_file(json_path);
-    if (!json_file.is_open()) {
+    if (!json_file.is_open())
+    {
       RCLCPP_WARN(logger_, "Could not open model JSON file: %s", json_path.c_str());
       return false;
     }
 
-    try {
+    try
+    {
       // Simple JSON parsing without external libraries
       std::string line;
       std::string json_content;
-      while (std::getline(json_file, line)) {
+      while (std::getline(json_file, line))
+      {
         json_content += line;
       }
 
@@ -369,22 +411,27 @@ public:
       // Parse input index (directly from arg_nodes array)
       std::vector<int> input_indices;
       size_t arg_pos = json_content.find("\"arg_nodes\"");
-      if (arg_pos != std::string::npos) {
+      if (arg_pos != std::string::npos)
+      {
         size_t arg_array_start = json_content.find("[", arg_pos);
         size_t arg_array_end = json_content.find("]", arg_array_start);
 
-        if (arg_array_start != std::string::npos && arg_array_end != std::string::npos) {
+        if (arg_array_start != std::string::npos && arg_array_end != std::string::npos)
+        {
           std::string arg_array = json_content.substr(arg_array_start + 1, arg_array_end - arg_array_start - 1);
           std::stringstream ss(arg_array);
           int idx;
-          while (ss >> idx) {
+          while (ss >> idx)
+          {
             input_indices.push_back(idx);
-            if (ss.peek() == ',') ss.ignore();
+            if (ss.peek() == ',')
+              ss.ignore();
           }
         }
       }
 
-      if (input_indices.empty()) {
+      if (input_indices.empty())
+      {
         RCLCPP_ERROR(logger_, "No input indices found in arg_nodes");
         return false;
       }
@@ -394,91 +441,108 @@ public:
       int max_output_idx = -1;
 
       size_t heads_pos = json_content.find("\"heads\"");
-      if (heads_pos != std::string::npos) {
+      if (heads_pos != std::string::npos)
+      {
         // Find the opening bracket of the heads array
         size_t opening_bracket = json_content.find("[", heads_pos);
-        if (opening_bracket != std::string::npos) {
+        if (opening_bracket != std::string::npos)
+        {
           size_t pos = opening_bracket;
 
           // Now find each nested array within heads
-          while ((pos = json_content.find("[", pos + 1)) != std::string::npos) {
+          while ((pos = json_content.find("[", pos + 1)) != std::string::npos)
+          {
             // Check if we're still within the heads section
             if (json_content.find("attrs", heads_pos) != std::string::npos &&
-                pos > json_content.find("attrs", heads_pos)) {
+                pos > json_content.find("attrs", heads_pos))
+            {
               break;  // We've reached the attrs section
             }
 
             // Extract the content of this subarray
             size_t subarray_end = json_content.find("]", pos);
-            if (subarray_end == std::string::npos) break;
+            if (subarray_end == std::string::npos)
+              break;
 
             std::string subarray = json_content.substr(pos + 1, subarray_end - pos - 1);
 
             // Extract the first number from the subarray
             std::string trimmed_subarray = subarray;
             size_t first_comma = trimmed_subarray.find(",");
-            if (first_comma != std::string::npos) {
+            if (first_comma != std::string::npos)
+            {
               trimmed_subarray = trimmed_subarray.substr(0, first_comma);
             }
 
             // Remove any whitespace from the string
-            trimmed_subarray.erase(
-              std::remove_if(trimmed_subarray.begin(), trimmed_subarray.end(),
-                             [](char c) { return std::isspace(c); }),
-              trimmed_subarray.end());
+            trimmed_subarray.erase(std::remove_if(trimmed_subarray.begin(), trimmed_subarray.end(),
+                                                  [](char c) { return std::isspace(c); }),
+                                   trimmed_subarray.end());
 
-            if (!trimmed_subarray.empty()) {
-              try {
+            if (!trimmed_subarray.empty())
+            {
+              try
+              {
                 int node_idx = std::stoi(trimmed_subarray);
                 output_indices.push_back(node_idx);
                 // Update max_output_idx as we find each node index
-                if (node_idx > max_output_idx) {
+                if (node_idx > max_output_idx)
+                {
                   max_output_idx = node_idx;
                 }
-              } catch(const std::exception& e) {
+              }
+              catch (const std::exception& e)
+              {
                 RCLCPP_ERROR(logger_, "Failed to parse node index: %s", e.what());
               }
             }
 
             // Check for the end of the heads array
             pos = subarray_end;
-            if (pos + 1 < json_content.length() && json_content[pos + 1] == ']') {
+            if (pos + 1 < json_content.length() && json_content[pos + 1] == ']')
+            {
               break;  // End of the heads array
             }
           }
         }
       }
 
-      if (output_indices.empty()) {
+      if (output_indices.empty())
+      {
         RCLCPP_ERROR(logger_, "No output indices found in heads");
         return false;
       }
 
       // Find and parse shapes section
       size_t shape_pos = json_content.find("\"shape\"");
-      if (shape_pos != std::string::npos) {
+      if (shape_pos != std::string::npos)
+      {
         size_t list_shape_start = json_content.find("[", shape_pos);
         size_t list_shape_end = json_content.find("]", list_shape_start);
 
-        if (json_content.find("list_shape", shape_pos) != std::string::npos &&
-            list_shape_start != std::string::npos &&
-            list_shape_end != std::string::npos) {
-
+        if (json_content.find("list_shape", shape_pos) != std::string::npos && list_shape_start != std::string::npos &&
+            list_shape_end != std::string::npos)
+        {
           // The shapes array is after "list_shape"
           size_t shapes_array_start = json_content.find("[", list_shape_start + 1);
 
-          if (shapes_array_start != std::string::npos) {
+          if (shapes_array_start != std::string::npos)
+          {
             // Find matching bracket for shapes array
             int bracket_count = 1;
             size_t pos = shapes_array_start + 1;
 
-            while (pos < json_content.length() && bracket_count > 0) {
-              if (json_content[pos] == '[') bracket_count++;
-              else if (json_content[pos] == ']') bracket_count--;
+            while (pos < json_content.length() && bracket_count > 0)
+            {
+              if (json_content[pos] == '[')
+                bracket_count++;
+              else if (json_content[pos] == ']')
+                bracket_count--;
               pos++;
             }
 
-            if (bracket_count == 0) {
+            if (bracket_count == 0)
+            {
               // Extract the shapes content
               std::string shapes_content = json_content.substr(shapes_array_start, pos - shapes_array_start);
 
@@ -486,25 +550,32 @@ public:
               std::vector<std::vector<int64_t>> all_shapes;
               pos = 0;
 
-              while ((pos = shapes_content.find("[", pos + 1)) != std::string::npos) {
+              while ((pos = shapes_content.find("[", pos + 1)) != std::string::npos)
+              {
                 size_t shape_end = shapes_content.find("]", pos);
-                if (shape_end == std::string::npos) break;
+                if (shape_end == std::string::npos)
+                  break;
 
                 // Check if this is an empty array "[]"
-                if (shape_end == pos + 1) {
+                if (shape_end == pos + 1)
+                {
                   // Empty array - add an empty vector
                   all_shapes.push_back(std::vector<int64_t>());
-                } else {
+                }
+                else
+                {
                   // Regular shape array with dimensions
                   std::string shape_str = shapes_content.substr(pos + 1, shape_end - pos - 1);
                   std::vector<int64_t> shape_dims;
                   std::stringstream ss(shape_str);
                   int64_t dim;
 
-                  while (ss >> dim) {
+                  while (ss >> dim)
+                  {
                     shape_dims.push_back(dim);
                     // Skip commas
-                    if (ss.peek() == ',') ss.ignore();
+                    if (ss.peek() == ',')
+                      ss.ignore();
                   }
 
                   all_shapes.push_back(shape_dims);
@@ -517,27 +588,32 @@ public:
               int shape_correction = 0;
 
               // Map max output node index to the last shape in the array
-              if (max_output_idx >= 0 && max_output_idx != shapes_count - 1) {
+              if (max_output_idx >= 0 && max_output_idx != shapes_count - 1)
+              {
                 shape_correction = (shapes_count - 1) - max_output_idx;
                 RCLCPP_DEBUG(logger_, "Output shape correction: %d", shape_correction);
               }
 
               // Process input shapes - NO CORRECTION (use original indices)
-              for (int input_idx : input_indices) {
+              for (int input_idx : input_indices)
+              {
                 // Use original index for inputs, no correction
-                if (input_idx >= 0 && input_idx < static_cast<int>(all_shapes.size())) {
+                if (input_idx >= 0 && input_idx < static_cast<int>(all_shapes.size()))
+                {
                   shape_info_.input_shape = all_shapes[input_idx];
-                  shape_info_.input_dtype = "float32"; // Default
+                  shape_info_.input_dtype = "float32";  // Default
 
                   std::string shape_str = "[";
-                  for (size_t i = 0; i < shape_info_.input_shape.size(); i++) {
+                  for (size_t i = 0; i < shape_info_.input_shape.size(); i++)
+                  {
                     shape_str += std::to_string(shape_info_.input_shape[i]);
-                    if (i < shape_info_.input_shape.size() - 1) shape_str += ",";
+                    if (i < shape_info_.input_shape.size() - 1)
+                      shape_str += ",";
                   }
                   shape_str += "]";
 
                   RCLCPP_INFO(logger_, "Model input shape: %s", shape_str.c_str());
-                  break; // Only use the first input for now
+                  break;  // Only use the first input for now
                 }
               }
 
@@ -545,37 +621,42 @@ public:
               shape_info_.output_shapes.clear();
               shape_info_.output_dtypes.clear();
 
-              for (size_t i = 0; i < output_indices.size(); i++) {
+              for (size_t i = 0; i < output_indices.size(); i++)
+              {
                 int output_idx = output_indices[i];
                 int corrected_idx = output_idx + shape_correction;
 
-                if (corrected_idx >= 0 && corrected_idx < static_cast<int>(all_shapes.size())) {
+                if (corrected_idx >= 0 && corrected_idx < static_cast<int>(all_shapes.size()))
+                {
                   // Check if this is an empty shape
-                  if (all_shapes[corrected_idx].empty()) {
+                  if (all_shapes[corrected_idx].empty())
+                  {
                     continue;
                   }
 
                   shape_info_.output_shapes.push_back(all_shapes[corrected_idx]);
-                  shape_info_.output_dtypes.push_back("float32"); // Default
+                  shape_info_.output_dtypes.push_back("float32");  // Default
 
                   std::string shape_str = "[";
-                  for (size_t j = 0; j < shape_info_.output_shapes.back().size(); j++) {
+                  for (size_t j = 0; j < shape_info_.output_shapes.back().size(); j++)
+                  {
                     shape_str += std::to_string(shape_info_.output_shapes.back()[j]);
-                    if (j < shape_info_.output_shapes.back().size() - 1) shape_str += ",";
+                    if (j < shape_info_.output_shapes.back().size() - 1)
+                      shape_str += ",";
                   }
                   shape_str += "]";
 
-                  RCLCPP_INFO(logger_, "Model output %zu shape: %s (from node idx: %d)",
-                             i, shape_str.c_str(), output_idx);
+                  RCLCPP_INFO(logger_, "Model output %zu shape: %s (from node idx: %d)", i, shape_str.c_str(),
+                              output_idx);
                 }
-                else {
+                else
+                {
                   RCLCPP_WARN(logger_, "Output index %d out of range", corrected_idx);
                 }
               }
 
               RCLCPP_INFO(logger_, "Successfully parsed %d input(s) and %zu output(s) from model JSON",
-                         shape_info_.input_shape.empty() ? 0 : 1,
-                         shape_info_.output_shapes.size());
+                          shape_info_.input_shape.empty() ? 0 : 1, shape_info_.output_shapes.size());
             }
           }
         }
@@ -583,28 +664,55 @@ public:
 
       return !shape_info_.input_shape.empty() && !shape_info_.output_shapes.empty();
     }
-    catch (const std::exception& e) {
+    catch (const std::exception& e)
+    {
       RCLCPP_ERROR(logger_, "Error parsing model JSON: %s", e.what());
       return false;
     }
   }
 };
 
-BaseModel::BaseModel(const std::string& model_path) : pimpl_(std::make_unique<Impl>(model_path))
+BaseModel::BaseModel() : pimpl_(std::make_unique<Impl>())
 {
-  // Only load the model shape info, don't call the virtual function
-  if (!model_path.empty())
-  {
-    pimpl_->inspect_model_shapes(model_path);
-    // Don't call extract_model_specific_shapes here
-  }
 }
 
 BaseModel::~BaseModel() = default;
 
-rclcpp::Logger& BaseModel::get_logger()
+bool BaseModel::load(const std::string& model_path)
 {
-  return pimpl_->logger_;
+  std::string path_to_use = model_path;
+  if (path_to_use.empty())
+  {
+    path_to_use = get_default_model_path();
+    if (path_to_use.empty())
+    {
+      RCLCPP_ERROR(get_logger(), "No model path provided and no default path available");
+      return false;
+    }
+    RCLCPP_INFO(get_logger(), "Using default model path: %s", path_to_use.c_str());
+  }
+
+  // Load the model files
+  bool load_success = pimpl_->load_model(path_to_use);
+
+  // If model loaded successfully, extract model-specific parameters
+  if (load_success && !pimpl_->shape_info_.input_shape.empty())
+  {
+    extract_model_specific_shapes(pimpl_->shape_info_);
+    RCLCPP_INFO(get_logger(), "Model parameters extracted successfully");
+  }
+
+  return load_success;
+}
+
+bool BaseModel::is_loaded() const
+{
+  return pimpl_->drpai_model_loaded_;
+}
+
+const ModelShapeInfo& BaseModel::get_shape_info() const
+{
+  return pimpl_->shape_info_;
 }
 
 std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
@@ -617,6 +725,20 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
   cv::Mat processed = this->preprocess(input);
   auto raw_output = this->inference(processed);
   return this->postprocess(raw_output);
+}
+
+std::string BaseModel::get_default_model_path() const
+{
+  // Base implementation returns an empty string
+  // Derived classes should override this to provide a default path
+  return "";
+}
+
+void BaseModel::extract_model_specific_shapes(const ModelShapeInfo& /* shape_info */)
+{
+  // Empty implementation
+  // Parameter is intentionally unused in the base class
+  // Derived classes may override this method to use the shape information
 }
 
 cv::Mat BaseModel::preprocess(const ModelInput& input)
@@ -669,25 +791,9 @@ bool BaseModel::is_preprocess_loaded() const
   return pimpl_->drpai_preprocess_loaded_;
 }
 
-const ModelShapeInfo& BaseModel::get_shape_info() const
+rclcpp::Logger& BaseModel::get_logger() const
 {
-  return pimpl_->shape_info_;
-}
-
-void BaseModel::extract_model_specific_shapes(const ModelShapeInfo& /* shape_info */)
-{
-  // Empty implementation
-  // Parameter is intentionally unused in the base class
-  // Derived classes may override this method to use the shape information
-}
-
-void BaseModel::initialize()
-{
-  // Safe to call virtual functions here, after construction is complete
-  if (!pimpl_->shape_info_.input_shape.empty())
-  {
-    extract_model_specific_shapes(pimpl_->shape_info_);
-  }
+  return pimpl_->logger_;
 }
 
 }  // namespace rzv_model

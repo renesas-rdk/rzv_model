@@ -21,14 +21,15 @@ struct KeyPointResult : public ModelResult
 class HRNetModel : public BaseModel
 {
 public:
-  explicit HRNetModel(const std::string& model_path = "");
+  explicit HRNetModel();
   ~HRNetModel() override;
 
 protected:
+  std::string get_default_model_path() const override;
+  void extract_model_specific_shapes(const ModelShapeInfo& shape_info) override;
+
   cv::Mat preprocess(const ModelInput& input) override;
   std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) override;
-
-  void extract_model_specific_shapes(const ModelShapeInfo& shape_info) override;
 
 private:
   // Default values used if model inspection fails
@@ -43,8 +44,6 @@ private:
   cv::Size input_size_;
   float scale_factor_;
   cv::Point2f offset_;
-
-  std::string default_model_path();
 };
 
 }  // namespace rzv_model

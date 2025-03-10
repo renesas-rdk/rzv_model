@@ -4,23 +4,34 @@
 namespace rzv_model
 {
 
-HRNetModel::HRNetModel(const std::string& model_path)
-  : BaseModel(model_path.empty() ? default_model_path() : model_path)
-  , input_size_(input_width_, input_height_)
-  , scale_factor_(1.0f)
+HRNetModel::HRNetModel() : BaseModel(), input_size_(input_width_, input_height_), scale_factor_(1.0f)
 {
-  // Call initialize to safely handle virtual function calls after constructor
-  initialize();
+  // Basic initialization
+  RCLCPP_INFO(get_logger(), "HRNet model instance created with default settings");
+}
 
-  // Rest of your initialization code
-  if (!get_shape_info().input_shape.empty())
+HRNetModel::~HRNetModel() = default;
+
+std::string HRNetModel::get_default_model_path() const
+{
+  // Try to find model using environment or package paths
+  try
   {
-    input_size_ = cv::Size(input_width_, input_height_);
+    // First attempt: Use package share directory
+    std::string install_dir = ament_index_cpp::get_package_prefix("rzv_model");
+    std::string model_path = install_dir + "/lib/rzv_model/config/models/hrnetv2";
+    return model_path;
+  }
+  catch (const std::exception& e)
+  {
+    // Don't try to log from a const method that gets called during static/global initialization
+    // This can cause issues with rclcpp logger not being fully initialized yet
+    // RCLCPP_WARN(get_logger(), "Failed to find model using package prefix: %s", e.what());
+    return "";  // Just return empty string on error, don't try to log
   }
 
-  // Continue with model initialization
-  RCLCPP_INFO(get_logger(), "HRNet model initialized with input dimensions: %dx%d, num_joints: %d", input_width_,
-              input_height_, num_joints_);
+  // Fallback to empty string if all methods fail
+  return "";
 }
 
 void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
@@ -30,6 +41,9 @@ void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
   {
     input_height_ = shape_info.input_height();
     input_width_ = shape_info.input_width();
+    input_size_ = cv::Size(input_width_, input_height_);
+
+    RCLCPP_INFO(get_logger(), "Updated input dimensions from model: %dx%d", input_width_, input_height_);
   }
 
   // Try to extract num_joints and output dimensions from the output shapes
@@ -49,27 +63,6 @@ void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
     }
   }
 }
-
-std::string HRNetModel::default_model_path()
-{
-  // Try to find model using environment or package paths
-  try
-  {
-    // First attempt: Use package share directory
-    std::string install_dir = ament_index_cpp::get_package_prefix("rzv_model");
-    std::string model_path = install_dir + "/lib/rzv_model/config/models/hrnetv2";
-    return model_path;
-  }
-  catch (const std::exception& e)
-  {
-    RCLCPP_WARN(get_logger(), "Failed to find model using package prefix: %s", e.what());
-  }
-
-  // Fallback to empty string if all methods fail
-  return "";
-}
-
-HRNetModel::~HRNetModel() = default;
 
 cv::Mat HRNetModel::preprocess(const ModelInput& input)
 {

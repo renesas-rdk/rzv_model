@@ -45,28 +45,27 @@ struct ModelShapeInfo
 class BaseModel
 {
 public:
-  explicit BaseModel(const std::string& model_path = "");
+  explicit BaseModel();
   virtual ~BaseModel();
-
-  // Disable copy and assignment
   BaseModel(const BaseModel&) = delete;
   BaseModel& operator=(const BaseModel&) = delete;
 
-  std::unique_ptr<ModelResult> run(const ModelInput& input);
-
+  bool load(const std::string& model_path);
+  bool is_loaded() const;
   const ModelShapeInfo& get_shape_info() const;
 
-  void initialize();
+  std::unique_ptr<ModelResult> run(const ModelInput& input);
 
 protected:
+  virtual std::string get_default_model_path() const;
+  virtual void extract_model_specific_shapes(const ModelShapeInfo& shape_info);
+
   virtual cv::Mat preprocess(const ModelInput& input);
   virtual cv::Mat inference(const cv::Mat& processed);
   virtual std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) = 0;
 
-  virtual void extract_model_specific_shapes(const ModelShapeInfo& shape_info);
-
   bool is_preprocess_loaded() const;
-  rclcpp::Logger& get_logger();
+  rclcpp::Logger& get_logger() const;
 
 private:
   class Impl;
