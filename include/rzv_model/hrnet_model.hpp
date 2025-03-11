@@ -23,6 +23,8 @@ class HRNetModel : public BaseModel
 public:
   explicit HRNetModel();
   ~HRNetModel() override;
+  HRNetModel(const HRNetModel&) = delete;
+  HRNetModel& operator=(const HRNetModel&) = delete;
 
 protected:
   std::string get_default_model_path() const override;
@@ -32,17 +34,8 @@ protected:
   std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) override;
 
 private:
-  // Default values used if model inspection fails
-  int input_height_ = 256;
-  int input_width_ = 256;
-  int num_joints_ = 21;
-  int output_height_ = 64;
-  int output_width_ = 64;
-  float confidence_threshold_ = 0.3f;
-
-  cv::Rect current_roi_;
-  float scale_factor_;
-  cv::Point2f offset_;
+  class Impl;
+  std::unique_ptr<Impl> pimpl_;
 };
 
 }  // namespace rzv_model
