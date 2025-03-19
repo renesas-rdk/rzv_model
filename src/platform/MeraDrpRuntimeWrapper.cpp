@@ -56,7 +56,7 @@ static std::vector<T> LoadBinary(const std::string& bin_file) {
 }
 
 MeraDrpRuntimeWrapper::MeraDrpRuntimeWrapper() : logger_(rclcpp::get_logger("MeraDrpRuntimeWrapper")) {
-  RCLCPP_INFO(logger_, "MeraDrpRuntimeWrapper initialized");
+  RCLCPP_DEBUG(logger_, "MeraDrpRuntimeWrapper initialized");
   //device_type = kDLCPU;
   device_type = kDLDrpAi;
   device_id = 0;
@@ -71,7 +71,7 @@ bool MeraDrpRuntimeWrapper::LoadModel(const std::string& model_dir, uint32_t sta
 }
 
 bool MeraDrpRuntimeWrapper::LoadModel(const std::string& model_dir, uint64_t start_address = 0x00) {
-    RCLCPP_INFO(logger_, "Loading json data...");
+    RCLCPP_DEBUG(logger_, "Loading json data...");
     const std::string json_file(model_dir + "/deploy.json");
     std::ifstream json_in(json_file.c_str(), std::ios::in);
     std::string json_data((std::istreambuf_iterator<char>(json_in)), std::istreambuf_iterator<char>());
@@ -79,22 +79,22 @@ bool MeraDrpRuntimeWrapper::LoadModel(const std::string& model_dir, uint64_t sta
 
     #if 0
     if(json_data.find("drp") == json_data.npos && device_type != kDLCPU){
-        RCLCPP_INFO(logger_, "Break! this model is Not for DRP-AI retry as CPU Only");
+        RCLCPP_DEBUG(logger_, "Break! this model is Not for DRP-AI retry as CPU Only");
         return false;
     }
     #else
     if(json_data.find("drp") == json_data.npos && device_type != kDLCPU){
-        RCLCPP_INFO(logger_, "try as CPU Only");
+        RCLCPP_DEBUG(logger_, "try as CPU Only");
         device_type = kDLCPU;
     }
     #endif
 
-    RCLCPP_INFO(logger_, "Loading runtime module...");
+    RCLCPP_DEBUG(logger_, "Loading runtime module...");
     tvm::runtime::Module mod_syslib = tvm::runtime::Module::LoadFromFile(model_dir + "/deploy.so");
     mod = (*tvm::runtime::Registry::Get("tvm.graph_executor_debug.create"))(
       json_data, mod_syslib, device_type, device_id);
 
-    RCLCPP_INFO(logger_, "Loading parameters...");
+    RCLCPP_DEBUG(logger_, "Loading parameters...");
     tvm::runtime::PackedFunc load_params = mod.GetFunction("load_params");
     auto params_data = LoadBinary<char>(model_dir + "/deploy.params");
     TVMByteArray params_arr;
@@ -148,7 +148,7 @@ void MeraDrpRuntimeWrapper::Run(int freq_index) {
 }
 
 void MeraDrpRuntimeWrapper::ProfileRun(const std::string& profile_table, const std::string& profile_csv) {
-    
+
     ProfileRun(profile_table, profile_csv, 1);
 
 }

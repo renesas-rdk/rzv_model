@@ -35,7 +35,7 @@
 
 PreRuntime::PreRuntime() : logger_(rclcpp::get_logger("PreRuntime"))
 {
-    RCLCPP_INFO(logger_, "PreRuntime initialized");
+    RCLCPP_DEBUG(logger_, "PreRuntime initialized");
 }
 
 PreRuntime::~PreRuntime()
@@ -54,7 +54,7 @@ PreRuntime::~PreRuntime()
             RCLCPP_ERROR(logger_, "Failed to close DRP-AI Driver: errno=%d", errno);
         }
     }
-    RCLCPP_INFO(logger_, "PreRuntime destroyed");
+    RCLCPP_DEBUG(logger_, "PreRuntime destroyed");
 }
 
 /*****************************************
@@ -107,7 +107,7 @@ uint8_t PreRuntime::ReadAddrmapTxt(std::string addr_file)
         else if ("desc_aimac" == element || "aimac_desc" == element)
         {
             drpai_obj_info.drpai_address.desc_aimac_addr = l_addr;
-            drpai_obj_info.drpai_address.desc_aimac_size = l_size;      
+            drpai_obj_info.drpai_address.desc_aimac_size = l_size;
         }
         else if ("desc_drp" == element || "drp_desc" == element)
         {
@@ -123,7 +123,7 @@ uint8_t PreRuntime::ReadAddrmapTxt(std::string addr_file)
         {
             drpai_obj_info.drpai_address.weight_addr = l_addr;
             drpai_obj_info.drpai_address.weight_size = l_size;
-            
+
         }
         else if ("data_in" == element)
         {
@@ -224,7 +224,7 @@ uint8_t PreRuntime::WritePrerunData(const std::string dir)
         std::cerr << "[ERROR] Failed to write file data "<< dir+"/drp_desc.bin" << std::endl;
         return PRE_ERROR;
     }
-       
+
 
     std::vector<uint8_t> drp_param_data;
     ret = ReadFileData(&drp_param_data, dir+"/drp_param.bin", drpai_obj_info.drpai_address.drp_param_size);
@@ -281,7 +281,7 @@ uint8_t PreRuntime::WritePrerunData(const std::string dir)
         std::cerr << "[ERROR] Failed to write file data "<< dir+"/aimac_param_desc.bin" << std::endl;
         return PRE_ERROR;
     }
- 
+
     std::vector<uint8_t> aimac_cmd_data;
     ret = ReadFileData(&aimac_cmd_data, dir+"/aimac_cmd.bin", drpai_obj_info.drpai_address.aimac_cmd_size);
     if ( PRE_SUCCESS < ret )
@@ -398,7 +398,7 @@ uint8_t PreRuntime::ParseParamInfo(const std::string info_file)
     drpai_assign_param_t drpai_param;
     uint32_t drp_param_info_size;
     errno = 0;
-    
+
     /*Get param info file size*/
     std::ifstream param_file_for_size(info_file, std::ifstream::ate);
     drp_param_info_size = static_cast<uint32_t>(param_file_for_size.tellg());
@@ -406,13 +406,13 @@ uint8_t PreRuntime::ParseParamInfo(const std::string info_file)
     drpai_param.info_size = drp_param_info_size;
     drpai_param.obj.address = drpai_obj_info.drpai_address.drp_param_addr + drpai_obj_info.data_inout.start_address;
     drpai_param.obj.size = drpai_obj_info.drpai_address.drp_param_size;
-    
+
     if (0 != ioctl(drpai_fd, DRPAI_ASSIGN_PARAM, &drpai_param))
     {
         RCLCPP_ERROR(logger_, "Failed to run DRPAI_ASSIGN_PARAM: errno=%d", errno);
         return PRE_ERROR;
     }
-    
+
     /* Open param info file */
     std::vector<uint8_t> param_info_data;
     int ret;
@@ -448,7 +448,7 @@ uint64_t PreRuntime::GetStartAddress(uint64_t addr, drpai_data_t drpai_data)
         /*If user did not specify the start_addr, use DRP-AI memory area start address.*/
         return drpai_data.address;
     }
-    if ((drpai_data.address > addr)|| drpai_mem_addr_end < addr ) 
+    if ((drpai_data.address > addr)|| drpai_mem_addr_end < addr )
     {
         RCLCPP_ERROR(logger_, "Not in DRP-AI memory area.");
         return INVALID_ADDR;
@@ -569,7 +569,7 @@ uint8_t PreRuntime::Load(const std::string pre_dir, uint64_t start_addr)
         RCLCPP_ERROR(logger_, "Failed to read param info file: %s", drpai_param_file.c_str());
         return PRE_ERROR;
     }
-    
+
     /*Write binary parameters for drpai.*/
     ret = WritePrerunData(dir);
     if ( PRE_SUCCESS != ret )
@@ -635,10 +635,10 @@ uint8_t PreRuntime::GetResult(unsigned long output_addr, unsigned long output_si
 
 /*****************************************
 * Function Name : SetInput
-* Description   : 
-*                 
+* Description   :
+*
 * Arguments     : indata = pointer to input data
-*              
+*
 * Return value  : true if succeeded
 *                 false error;
 ******************************************/
@@ -663,7 +663,7 @@ int PreRuntime::SetInput(void *indata)
     }
 
     return PRE_SUCCESS;
-}	
+}
 
 /*****************************************
 * Function Name : Pre
@@ -713,7 +713,7 @@ uint8_t PreRuntime::Pre(s_preproc_param_t* param, void** out_ptr, uint32_t* out_
             drpai_adrconv.size          = 0x20000000; /*(drpai_obj_info.drpai_address.data_in_size + 0xffffff) & 0xff000000;*/
             drpai_adrconv.mode          = DRPAI_ADRCONV_MODE_ADD;
             ret = ioctl(drpai_obj_info.drpai_fd, DRPAI_SET_ADRCONV, &drpai_adrconv);
-    
+
             if (0 != ret)
             {
                 RCLCPP_ERROR(logger_, "Failed to run SET_ADRCONV(2) for DRP-AI input image: errno=%d", errno);
@@ -814,7 +814,7 @@ uint8_t PreRuntime::Pre(void** out_ptr, uint32_t* out_size, uint64_t phyaddr)
     /*Stop Timer */
     timespec_get(&ts_end, TIME_UTC);
     preproc_time = timedifference_msec(ts_start, ts_end);
-    RCLCPP_INFO(logger_, "PreRuntime DRP-AI processing time : %.2f msec", preproc_time);
+    RCLCPP_DEBUG(logger_, "PreRuntime DRP-AI processing time : %.2f msec", preproc_time);
 
     timespec_get(&ts_start, TIME_UTC);
 #endif
@@ -828,7 +828,7 @@ uint8_t PreRuntime::Pre(void** out_ptr, uint32_t* out_size, uint64_t phyaddr)
 #ifdef DEBUG_LOG
     timespec_get(&ts_end, TIME_UTC);
     preproc_time = timedifference_msec(ts_start, ts_end);
-    RCLCPP_INFO(logger_, "GetResult() Processing Time : %.2f msec", preproc_time);
+    RCLCPP_DEBUG(logger_, "GetResult() Processing Time : %.2f msec", preproc_time);
 #endif
 
     *out_ptr = internal_buffer;
