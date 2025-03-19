@@ -50,18 +50,12 @@ std::string HRNetModel::get_default_model_path() const
 
 void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
 {
-  // Try to extract input dimensions from the input shape
   if (!shape_info.input_shape.empty())
   {
-    int input_channels = shape_info.input_channels();
     pimpl_->input_height = shape_info.input_height();
     pimpl_->input_width = shape_info.input_width();
-
-    RCLCPP_INFO(get_logger(), "Extracted HRNet input parameters: %dx%dx%d", input_channels, pimpl_->input_width,
-                pimpl_->input_height);
   }
 
-  // Try to extract num_joints and output dimensions from the output shapes
   if (!shape_info.output_shapes.empty())
   {
     const auto& output_shape = shape_info.output_shapes[0];
@@ -72,9 +66,6 @@ void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
       pimpl_->num_joints = output_shape[1];
       pimpl_->output_height = output_shape[2];
       pimpl_->output_width = output_shape[3];
-
-      RCLCPP_INFO(get_logger(), "Extracted HRNet output parameters: num_joints=%d, output_size=%dx%d",
-                  pimpl_->num_joints, pimpl_->output_width, pimpl_->output_height);
     }
   }
 }
@@ -183,34 +174,31 @@ cv::Mat HRNetModel::preprocess(const ModelInput& input)
   return float_img;
 }
 
-std::unique_ptr<ModelResult> HRNetModel::postprocess(const cv::Mat& raw_output)
+std::unique_ptr<ModelResult> HRNetModel::postprocess(const std::vector<cv::Mat>& output_tensors)
 {
   auto result = std::make_unique<KeyPointResult>();
   result->keypoints.resize(pimpl_->num_joints);
 
-  // HRNet output shape transformations:
-  // 1. Original network output: [1, num_joints_, height, width] (NCHW format)
-  // 2. After removing batch dimension: [num_joints_, height, width]
-  // 3. Flattened input to this function: [1, num_joints_ * height * width] (1D array)
-  // 4. Final required shape: [num_joints_, height, width] (3D matrix for processing)
+  // Check if we have any output tensors
+  if (output_tensors.empty())
+  {
+    RCLCPP_ERROR(get_logger(), "No output tensors received from model");
+    return result;
+  }
+
+  // For HRNet, we typically have a single output tensor with heatmaps
+  const cv::Mat& heatmaps = output_tensors[0];
 
   // Calculate expected dimensions
   const int heatmap_height = pimpl_->output_height;
   const int heatmap_width = pimpl_->output_width;
 
-  // Validate total elements matches num_joints * height * width
-  const size_t expected_size = pimpl_->num_joints * heatmap_height * heatmap_width;
-  if (raw_output.empty() || raw_output.total() != expected_size)
+  // Validate the shape of the tensor
+  if (heatmaps.empty())
   {
-    RCLCPP_ERROR(get_logger(), "Invalid input size: Expected %zu elements, got %zu", expected_size, raw_output.total());
+    RCLCPP_ERROR(get_logger(), "Empty heatmaps tensor");
     return result;
   }
-
-  // Reshape steps:
-  // 1. First reshape: [num_joints_, (height * width)] - 2D matrix where each row is a flattened heatmap
-  // 2. Second reshape: Converts each row back to [height, width] when processing individual joints
-  cv::Mat reshaped_output(pimpl_->num_joints, heatmap_height * heatmap_width, CV_32FC1, (void*)raw_output.data);
-  reshaped_output = reshaped_output.reshape(1, pimpl_->num_joints);
 
   // Process each joint heatmap
   float lowest_score = 1.0f;
@@ -222,8 +210,28 @@ std::unique_ptr<ModelResult> HRNetModel::postprocess(const cv::Mat& raw_output)
     kp.is_valid = false;
     kp.confidence = 0.0f;
 
-    // Extract single joint heatmap
-    cv::Mat heatmap = reshaped_output.row(joint).reshape(1, heatmap_height);
+    // Extract single joint heatmap - the tensor is already properly reshaped by base_model
+    cv::Mat heatmap;
+
+    if (heatmaps.dims == 4 && joint < heatmaps.size[1])
+    {
+      // If 4D tensor [batch, joints, height, width], extract the correct slice
+      heatmap = cv::Mat(heatmap_height, heatmap_width, CV_32F);
+      // Extract the 2D heatmap from the 4D tensor
+      const float* src_ptr = heatmaps.ptr<float>(0, joint);
+      float* dst_ptr = heatmap.ptr<float>();
+      std::memcpy(dst_ptr, src_ptr, heatmap_height * heatmap_width * sizeof(float));
+    }
+    else if (heatmaps.dims == 3 && joint < heatmaps.size[0])
+    {
+      // If 3D tensor [joints, height, width], extract the correct slice
+      heatmap = cv::Mat(heatmap_height, heatmap_width, CV_32F, (void*)heatmaps.ptr<float>(joint));
+    }
+    else
+    {
+      RCLCPP_ERROR(get_logger(), "Unexpected heatmap tensor format: dims=%d", heatmaps.dims);
+      continue;
+    }
 
     double min_val, max_val;
     cv::Point min_loc, max_loc;
