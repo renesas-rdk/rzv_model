@@ -50,7 +50,7 @@ class BaseModel::Impl
 public:
   Impl() : logger_(rclcpp::get_logger("Model"))
   {
-    RCLCPP_INFO(logger_, "Initializing model base");
+    RCLCPP_DEBUG(logger_, "Initializing model base");
 
     if (!drpai_.initialize())
     {
@@ -58,7 +58,7 @@ public:
     }
     else
     {
-      RCLCPP_INFO(logger_, "DRPAI device initialized successfully");
+      RCLCPP_DEBUG(logger_, "DRPAI device initialized successfully");
     }
 
     if (drpai_buffer_ == nullptr)
@@ -174,7 +174,7 @@ public:
   rclcpp::Logger logger_;
   Drpai drpai_;
   std::unique_ptr<DmaBuffer> drpai_buffer_ = allocate_dma_buffer(DRPAI_BUFFER_SIZE);
-  cv::Mat output_tensors_;
+  std::vector<cv::Mat> output_tensors_;
   bool drpai_preprocess_loaded_ = false;
   bool drpai_model_loaded_ = false;
   ModelShapeInfo shape_info_;
@@ -340,36 +340,79 @@ public:
       output_data = std::get<1>(output);
       output_cnt = std::get<2>(output);
 
+      cv::Mat output_tensor;
+
       if (output_type == InOutDataType::FLOAT32)
       {
-        cv::Mat output_tensor(1, output_cnt, CV_32F, output_data);
-        output_tensors.push_back(output_tensor);
+        output_tensor = cv::Mat(1, output_cnt, CV_32F, output_data).clone();
       }
       else if (output_type == InOutDataType::FLOAT16)
       {
-        cv::Mat output_tensor(1, output_cnt, CV_32F);
+        output_tensor = cv::Mat(1, output_cnt, CV_32F);
         float* out_ptr = output_tensor.ptr<float>();
         uint16_t* in_ptr = static_cast<uint16_t*>(output_data);
-        for (int i = 0; i < output_cnt; i++)
+        for (int j = 0; j < output_cnt; j++)
         {
-          out_ptr[i] = convert_float16_to_float32(in_ptr[i]);
+          out_ptr[j] = convert_float16_to_float32(in_ptr[j]);
         }
-        output_tensors.push_back(output_tensor);
       }
       else
       {
         RCLCPP_ERROR(logger_, "Unsupported output tensor data type");
+        continue;
       }
+
+      // Reshape the tensor if shape information is available
+      if (i < static_cast<int32_t>(shape_info_.output_shapes.size()) && !shape_info_.output_shapes[i].empty())
+      {
+        std::vector<int> dims;
+        for (auto dim : shape_info_.output_shapes[i])
+        {
+          dims.push_back(static_cast<int>(dim));
+        }
+        // Reverse dimensions for OpenCV (which uses row-major order)
+        std::reverse(dims.begin(), dims.end());
+
+        try
+        {
+          output_tensor = output_tensor.reshape(1, dims);
+          RCLCPP_DEBUG(logger_, "Reshaped output tensor %d to dimensions: %s", i,
+                       [&dims]() {
+                         std::string shape = "";
+                         for (size_t i = 0; i < dims.size(); ++i)
+                         {
+                           shape += std::to_string(dims[i]);
+                           if (i < dims.size() - 1)
+                             shape += "x";
+                         }
+                         return shape;
+                       }()
+                           .c_str());
+        }
+        catch (const cv::Exception& e)
+        {
+          RCLCPP_WARN(logger_, "Failed to reshape tensor: %s", e.what());
+        }
+      }
+
+      output_tensors.push_back(output_tensor);
     }
 
     if (output_tensors.empty())
     {
-      RCLCPP_WARN(logger_, "No output tensors to concatenate");
+      RCLCPP_WARN(logger_, "No output tensors produced");
       return;
     }
 
-    cv::hconcat(output_tensors, output_tensors_);
-    RCLCPP_DEBUG(logger_, "Output tensor size: %dx%d", output_tensors_.rows, output_tensors_.cols);
+    // Store the output tensors for later use
+    output_tensors_ = output_tensors;
+
+    // Log the number of output tensors and their shapes
+    RCLCPP_DEBUG(logger_, "Generated %zu output tensors", output_tensors_.size());
+    for (size_t i = 0; i < output_tensors_.size(); ++i)
+    {
+      RCLCPP_DEBUG(logger_, "Output tensor %zu shape: %dx%d", i, output_tensors_[i].rows, output_tensors_[i].cols);
+    }
   }
 
   bool inspect_model_shapes(const std::string& model_path)
@@ -404,7 +447,7 @@ public:
         json_content += line;
       }
 
-      RCLCPP_INFO(logger_, "Parsing model info from JSON file: %s", json_path.c_str());
+      RCLCPP_DEBUG(logger_, "Parsing model info from JSON file: %s", json_path.c_str());
 
       // Parse input index (directly from arg_nodes array)
       std::vector<int> input_indices;
@@ -644,8 +687,9 @@ public:
                   }
                   shape_str += "]";
 
-                  RCLCPP_INFO(logger_, "Model output %zu shape: %s (from node idx: %d)", i, shape_str.c_str(),
-                              output_idx);
+                  RCLCPP_INFO(logger_, "Model output %zu shape: %s", i, shape_str.c_str());
+                  RCLCPP_DEBUG(logger_, "Output index %d (corrected %d) shape: %s", output_idx, corrected_idx,
+                               shape_str.c_str());
                 }
                 else
                 {
@@ -714,8 +758,8 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
     return nullptr;
   }
   cv::Mat processed = this->preprocess(input);
-  auto raw_output = this->inference(processed);
-  return this->postprocess(raw_output);
+  auto output_tensors = this->inference(processed);
+  return this->postprocess(output_tensors);
 }
 
 std::string BaseModel::get_default_model_path() const
@@ -767,7 +811,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
   return preprocessed;
 }
 
-cv::Mat BaseModel::inference(const cv::Mat& processed)
+std::vector<cv::Mat> BaseModel::inference(const cv::Mat& processed)
 {
   g_drp_runtime->SetInput(0, processed.ptr<float>());
   g_drp_runtime->Run();

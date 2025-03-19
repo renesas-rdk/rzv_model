@@ -61,8 +61,8 @@ protected:
   virtual void extract_model_specific_shapes(const ModelShapeInfo& shape_info);
 
   virtual cv::Mat preprocess(const ModelInput& input);
-  virtual cv::Mat inference(const cv::Mat& processed);
-  virtual std::unique_ptr<ModelResult> postprocess(const cv::Mat& raw_output) = 0;
+  virtual std::vector<cv::Mat> inference(const cv::Mat& processed);
+  virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat>& output_tensors) = 0;
 
   bool is_preprocess_loaded() const;
   rclcpp::Logger& get_logger() const;
