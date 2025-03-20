@@ -418,6 +418,74 @@ public:
     return __extendXfYf2__<uint16_t, uint16_t, 10, float, uint32_t, 23>(a);
   }
 
+  // Resize and pad image while maintaining aspect ratio (letterboxing)
+  //
+  // @param im Input image
+  // @param new_shape Target size (width, height)
+  // @param color Padding color (BGR)
+  // @param center_align If true (default), centers the image in the output frame. If false, aligns to the top-left.
+  // @return Tuple containing (resized_padded_image, scale_ratio, padding_coords)
+  //         where padding_coords is (left, top, right, bottom)
+  std::tuple<cv::Mat, float, cv::Rect> letterbox(const cv::Mat& im, const cv::Size& new_shape = cv::Size(640, 480),
+                                                 const cv::Scalar& color = cv::Scalar(114, 114, 114),
+                                                 bool center_align = true)
+  {
+    // Current shape [height, width]
+    cv::Size shape(im.cols, im.rows);
+
+    // Calculate scale ratio (new / old)
+    float r = std::min(static_cast<float>(new_shape.width) / static_cast<float>(shape.width),
+                       static_cast<float>(new_shape.height) / static_cast<float>(shape.height));
+
+    // Calculate new size while preserving aspect ratio
+    int new_unpad_width = static_cast<int>(std::round(shape.width * r));
+    int new_unpad_height = static_cast<int>(std::round(shape.height * r));
+
+    // Calculate padding
+    int top, bottom, left, right;
+
+    if (center_align)
+    {
+      // Center align - distribute padding equally on both sides
+      float dw = static_cast<float>(new_shape.width - new_unpad_width) / 2.0f;
+      float dh = static_cast<float>(new_shape.height - new_unpad_height) / 2.0f;
+
+      // Compute precise padding values
+      top = static_cast<int>(std::round(dh - 0.1f));
+      bottom = static_cast<int>(std::round(dh + 0.1f));
+      left = static_cast<int>(std::round(dw - 0.1f));
+      right = static_cast<int>(std::round(dw + 0.1f));
+    }
+    else
+    {
+      // Top-left align - all padding goes to the bottom and right
+      top = 0;
+      left = 0;
+      bottom = new_shape.height - new_unpad_height;
+      right = new_shape.width - new_unpad_width;
+    }
+
+    cv::Mat resized;
+    cv::Mat result;
+
+    // Only resize if necessary
+    if (shape.width != new_unpad_width || shape.height != new_unpad_height)
+    {
+      cv::resize(im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+    }
+    else
+    {
+      // Just use a reference to avoid copy
+      resized = im;
+    }
+
+    // Add border padding
+    cv::copyMakeBorder(resized, result, top, bottom, left, right, cv::BORDER_CONSTANT, color);
+
+    // Return padded image, scale ratio, and padding coordinates for later use in postprocessing
+    return std::make_tuple(result, r, cv::Rect(left, top, right, bottom));
+  }
+
   void get_result()
   {
     std::tuple<InOutDataType, void*, int64_t> output;
@@ -898,6 +966,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
 
     // TODO: Update ROI parameters to DRPAI preprocess
 
+    // Hardware-accelerated preprocessing using DRPAI
     void* output_data;
     uint32_t output_size;
     s_preproc_param_t in_param;
@@ -913,6 +982,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
   }
   else
   {
+    // Fallback to software preprocessing - simply use the ROI from the input image
     preprocessed = input.original_image(input.roi);
   }
 
