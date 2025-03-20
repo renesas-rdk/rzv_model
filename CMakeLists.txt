@@ -15,6 +15,7 @@ add_library(${PROJECT_NAME} SHARED
   src/platform/PreRuntimeV2H.cpp
   src/base_model.cpp
   src/hrnet_model.cpp
+  src/yolo_hand_model.cpp
 )
 
 # suppress warnings for wrapper files
