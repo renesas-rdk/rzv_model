@@ -72,97 +72,41 @@ void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
 
 cv::Mat HRNetModel::preprocess(const ModelInput& input)
 {
-  // Calculate desired scale to maintain aspect ratio
-  float scale_w = static_cast<float>(pimpl_->input_width) / input.roi.width;
-  float scale_h = static_cast<float>(pimpl_->input_height) / input.roi.height;
-  pimpl_->scale_factor = std::min(scale_w, scale_h);
+  // Store ROI for postprocessing
+  pimpl_->current_roi = input.roi;
 
   if (is_preprocess_loaded())
   {
-    // Hardware preprocessing path - adjust ROI in original image space
-    int target_width = static_cast<int>(pimpl_->input_width / pimpl_->scale_factor);
-    int target_height = static_cast<int>(pimpl_->input_height / pimpl_->scale_factor);
-
-    // Calculate padding needed in original image space
-    int pad_width = target_width - input.roi.width;
-    int pad_height = target_height - input.roi.height;
-
-    // Create expanded ROI with desired dimensions
-    cv::Rect expanded_roi = input.roi;
-    expanded_roi.width = target_width;
-    expanded_roi.height = target_height;
-
-    // Calculate initial center-aligned position
-    expanded_roi.x = input.roi.x - pad_width / 2;
-    expanded_roi.y = input.roi.y - pad_height / 2;
-
-    // Check if ROI exceeds image bounds and adjust while maintaining center alignment
-    if (expanded_roi.x < 0)
-    {
-      int shift = -expanded_roi.x;
-      expanded_roi.x = 0;
-      // Try to shift right to maintain center alignment
-      if (expanded_roi.x + expanded_roi.width + shift <= input.original_image.cols)
-      {
-        expanded_roi.x += shift;
-      }
-    }
-    if (expanded_roi.y < 0)
-    {
-      int shift = -expanded_roi.y;
-      expanded_roi.y = 0;
-      // Try to shift down to maintain center alignment
-      if (expanded_roi.y + expanded_roi.height + shift <= input.original_image.rows)
-      {
-        expanded_roi.y += shift;
-      }
-    }
-
-    // Final bounds check
-    expanded_roi.x = std::min(expanded_roi.x, input.original_image.cols - expanded_roi.width);
-    expanded_roi.y = std::min(expanded_roi.y, input.original_image.rows - expanded_roi.height);
-
-    // Calculate actual offset in model input space
-    pimpl_->offset.x = (expanded_roi.x - input.roi.x) * pimpl_->scale_factor;
-    pimpl_->offset.y = (expanded_roi.y - input.roi.y) * pimpl_->scale_factor;
-
-    // Store adjusted ROI for postprocessing
-    pimpl_->current_roi = expanded_roi;
-
-    return BaseModel::preprocess(ModelInput{ input.original_image, expanded_roi });
+    // Hardware preprocessing path
+    return BaseModel::preprocess(input);
   }
 
-  // Software preprocessing path - keep existing logic
-  pimpl_->current_roi = input.roi;
-
-  // Calculate target size maintaining aspect ratio
-  int target_width = static_cast<int>(input.roi.width * pimpl_->scale_factor);
-  int target_height = static_cast<int>(input.roi.height * pimpl_->scale_factor);
-
-  // Calculate padding offsets for final padded image
-  pimpl_->offset.x = (pimpl_->input_width - target_width) / 2.0f;
-  pimpl_->offset.y = (pimpl_->input_height - target_height) / 2.0f;
-
   // Software preprocessing path
-  // 1. Extract ROI from original image
-  cv::Mat roi = input.original_image(input.roi);
+  return software_preprocess(input);
+}
 
-  // 2. Resize ROI maintaining aspect ratio
-  cv::Mat resized;
-  cv::resize(roi, resized, cv::Size(target_width, target_height));
+cv::Mat HRNetModel::software_preprocess(const ModelInput& input)
+{
+  // Extract ROI from original image
+  cv::Mat roi = input.original_image(input.roi).clone();
 
-  // 3. Create canvas with padding (black background)
-  cv::Mat padded = cv::Mat::zeros(pimpl_->input_height, pimpl_->input_width, CV_8UC3);
+  // Use letterbox method from BaseModel for aspect ratio preserving resize
+  cv::Mat padded;
+  float scale;
+  cv::Rect padding;
+  std::tie(padded, scale, padding) =
+      letterbox(roi, cv::Size(pimpl_->input_width, pimpl_->input_height), cv::Scalar(0, 0, 0),  // Black padding
+                true);                                                                          // Center align
 
-  // 4. Copy resized image to center of padded canvas
-  cv::Rect roi_rect(pimpl_->offset.x, pimpl_->offset.y, target_width, target_height);
-  resized.copyTo(padded(roi_rect));
+  // Store scale and offset for postprocessing
+  pimpl_->scale_factor = scale;
+  pimpl_->offset = cv::Point2f(padding.x, padding.y);
 
-  // 5. Convert to float32 and normalize to [0,1]
+  // Convert to float32 and normalize to [0,1]
   cv::Mat float_img;
   padded.convertTo(float_img, CV_32F, 1.0 / 255.0);
 
-  // 6. Normalize using ImageNet mean and std
+  // Normalize using ImageNet mean and std
   std::vector<cv::Mat> channels(3);
   cv::split(float_img, channels);
   channels[0] = (channels[0] - 0.485f) / 0.229f;  // B

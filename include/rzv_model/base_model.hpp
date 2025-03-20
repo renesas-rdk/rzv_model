@@ -61,9 +61,13 @@ protected:
   virtual void extract_model_specific_shapes(const ModelShapeInfo& shape_info);
 
   virtual cv::Mat preprocess(const ModelInput& input);
+  virtual cv::Mat software_preprocess(const ModelInput& input);
   virtual std::vector<cv::Mat> inference(const cv::Mat& processed);
   virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat>& output_tensors) = 0;
 
+  std::tuple<cv::Mat, float, cv::Rect> letterbox(const cv::Mat& im, const cv::Size& new_shape = cv::Size(640, 480),
+                                                 const cv::Scalar& color = cv::Scalar(114, 114, 114),
+                                                 bool center_align = true);
   bool is_preprocess_loaded() const;
   rclcpp::Logger& get_logger() const;
 

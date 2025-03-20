@@ -82,96 +82,62 @@ cv::Mat YOLOHandModel::preprocess(const ModelInput& input)
     pimpl_->current_roi = safe_roi;
   }
 
-  // Common preprocessing calculations for both hardware and software paths
-  // Calculate letterboxing ratio
-  float ratio = std::min((float)pimpl_->input_width / safe_roi.width, (float)pimpl_->input_height / safe_roi.height);
-
-  // Calculate new dimensions preserving aspect ratio
-  int new_unpad_width = static_cast<int>(std::round(safe_roi.width * ratio));
-  int new_unpad_height = static_cast<int>(std::round(safe_roi.height * ratio));
-
-  // Calculate padding
-  float dw = (pimpl_->input_width - new_unpad_width) / 2.0f;
-  float dh = (pimpl_->input_height - new_unpad_height) / 2.0f;
-
-  // Store offset and scale for postprocessing in both paths
-  pimpl_->offset = cv::Point2f(dw, dh);
-  pimpl_->scale_x = ratio;
-  pimpl_->scale_y = ratio;
-
   // Choose processing path
   if (is_preprocess_loaded())
   {
     // Hardware preprocessing path
-    RCLCPP_DEBUG(get_logger(), "Using hardware preprocessing with letterboxing (r=%.3f, offset=%.1f,%.1f)", ratio, dw,
-                 dh);
-
-    // Note: BaseModel::preprocess doesn't inherently support letterboxing
-    // So we need to inform the hardware path about our scaling parameters
-    // This is implementation-dependent and may require additional configuration
-
+    RCLCPP_DEBUG(get_logger(), "Using hardware preprocessing");
     return BaseModel::preprocess(input);
   }
 
-  // Software preprocessing path - continue with the existing implementation
+  // Software preprocessing path
   RCLCPP_DEBUG(get_logger(), "Using software preprocessing, target size: %dx%d", pimpl_->input_width,
                pimpl_->input_height);
 
-  // Extract the ROI from the original image
-  cv::Mat roi = input.original_image(safe_roi);
+  return software_preprocess(input);
+}
 
-  // 1. Convert from YUV422 (YUY2) to RGB if needed
-  cv::Mat rgb_image;
-  if (roi.type() == CV_8UC2)
-  {  // YUY2 format has 2 channels
-    cv::cvtColor(roi, rgb_image, cv::COLOR_YUV2RGB_YUY2);
-  }
-  else if (roi.channels() == 3)
-  {
-    cv::cvtColor(roi, rgb_image, cv::COLOR_BGR2RGB);  // Assume BGR if 3 channels
-  }
-  else
-  {
-    RCLCPP_ERROR(get_logger(), "Unsupported image format with %d channels", roi.channels());
-    return cv::Mat();
-  }
+cv::Mat YOLOHandModel::software_preprocess(const ModelInput& input)
+{
+  // Extract the ROI
+  cv::Mat img = input.original_image(input.roi).clone();
+  cv::Size target_size(pimpl_->input_width, pimpl_->input_height);
 
-  // 2. Resize image while preserving aspect ratio
-  cv::Mat resized;
-  cv::resize(rgb_image, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+  // Use letterbox method from BaseModel
+  float ratio;
+  cv::Rect padding;
+  cv::Mat img_resized;
+  std::tie(img_resized, ratio, padding) = letterbox(img, target_size);
 
-  // 3. Add padding to get to target dimensions
-  int top = static_cast<int>(std::round(dh - 0.1f));
-  int bottom = static_cast<int>(std::round(dh + 0.1f));
-  int left = static_cast<int>(std::round(dw - 0.1f));
-  int right = static_cast<int>(std::round(dw + 0.1f));
+  // Store letterboxing parameters for use in postprocessing
+  pimpl_->offset = cv::Point2f(padding.x, padding.y);
+  pimpl_->scale_x = ratio;
+  pimpl_->scale_y = ratio;
 
-  // Use copyMakeBorder to create padded image with border
-  cv::Mat padded;
-  cv::copyMakeBorder(resized, padded, top, bottom, left, right, cv::BORDER_CONSTANT, cv::Scalar(114, 114, 114));
+  // BGR to RGB
+  cv::Mat img_rgb;
+  cv::cvtColor(img_resized, img_rgb, cv::COLOR_BGR2RGB);
 
-  // 4. Convert to float32 and normalize to [0,1]
-  cv::Mat float_img;
-  padded.convertTo(float_img, CV_32F, 1.0 / 255.0);
+  // Convert to float and normalize to 0-1
+  cv::Mat img_norm;
+  img_rgb.convertTo(img_norm, CV_32F, 1.0 / 255.0);
 
-  // 5. Convert from HWC to CHW format for the neural network
-  std::vector<cv::Mat> channels;
-  cv::split(float_img, channels);
+  // Transpose from HWC to CHW format
+  std::vector<cv::Mat> channels(3);
+  cv::split(img_norm, channels);
 
-  // Create output matrix with correct layout
-  cv::Mat tensor(1, 3 * pimpl_->input_height * pimpl_->input_width, CV_32F);
-  float* tensor_data = tensor.ptr<float>();
+  // Create the final preprocessed image
+  cv::Mat preprocessed(1, 3 * target_size.height * target_size.width, CV_32F);
+  float* preprocessed_ptr = preprocessed.ptr<float>();
 
-  // Copy channel by channel (CHW format)
+  // Copy channel data in CHW format
   for (int c = 0; c < 3; c++)
   {
-    int offset = c * pimpl_->input_height * pimpl_->input_width;
-    const float* channel_data = channels[c].ptr<float>();
-    memcpy(tensor_data + offset, channel_data, sizeof(float) * pimpl_->input_height * pimpl_->input_width);
+    memcpy(preprocessed_ptr + c * target_size.height * target_size.width, channels[c].data,
+           target_size.height * target_size.width * sizeof(float));
   }
 
-  // Reshape to expected input shape [1, 3, pimpl_->input_height, pimpl_->input_width]
-  return tensor.reshape(1, { 1, 3, pimpl_->input_height, pimpl_->input_width });
+  return preprocessed;
 }
 
 float calculate_iou(const cv::Rect& rect1, const cv::Rect& rect2)

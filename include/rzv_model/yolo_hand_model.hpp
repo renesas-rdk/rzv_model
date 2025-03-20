@@ -31,6 +31,7 @@ protected:
   std::string get_default_model_path() const override;
   void extract_model_specific_shapes(const ModelShapeInfo& shape_info) override;
   cv::Mat preprocess(const ModelInput& input) override;
+  cv::Mat software_preprocess(const ModelInput& input) override;
   std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat>& output_tensors) override;
 
 private:
