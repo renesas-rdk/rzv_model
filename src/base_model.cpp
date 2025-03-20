@@ -178,6 +178,8 @@ public:
   bool drpai_preprocess_loaded_ = false;
   bool drpai_model_loaded_ = false;
   ModelShapeInfo shape_info_;
+  int64_t preprocess_input_width_ = 0;
+  int64_t preprocess_input_height_ = 0;
 
   std::unique_ptr<DmaBuffer> allocate_dma_buffer(const uint32_t size)
   {
@@ -250,7 +252,100 @@ public:
     }
 
     drpai_preprocess_loaded_ = true;
+
+    inspect_preprocess_params(preprocess_path.string());
+
     return true;
+  }
+
+  bool inspect_preprocess_params(const std::string& preprocess_path)
+  {
+    std::string param_file_path = preprocess_path + "/drp_param_info.txt";
+    std::ifstream param_file(param_file_path);
+    if (!param_file.is_open())
+    {
+      RCLCPP_WARN(logger_, "Could not open preprocess param file: %s", param_file_path.c_str());
+      return false;
+    }
+
+    RCLCPP_DEBUG(logger_, "Reading preprocess params from %s", param_file_path.c_str());
+
+    std::string line;
+    int64_t input_width = 0;
+    int64_t input_height = 0;
+    bool width_found = false;
+    bool height_found = false;
+
+    while (std::getline(param_file, line))
+    {
+      // Check for IMG_IWIDHT parameter (note the spelling in the file)
+      if (line.find("Param:IMG_IWIDHT") != std::string::npos)
+      {
+        size_t value_pos = line.find("Value:");
+        if (value_pos != std::string::npos)
+        {
+          size_t comma_pos = line.find(",", value_pos);
+          if (comma_pos != std::string::npos)
+          {
+            std::string value_str = line.substr(value_pos + 6, comma_pos - (value_pos + 6));
+            try
+            {
+              input_width = std::stoll(value_str);
+              width_found = true;
+              RCLCPP_DEBUG(logger_, "Found preprocess input width: %ld", input_width);
+            }
+            catch (const std::exception& e)
+            {
+              RCLCPP_ERROR(logger_, "Failed to parse input width: %s", e.what());
+            }
+          }
+        }
+      }
+      // Check for IMG_IHEIGHT parameter
+      else if (line.find("Param:IMG_IHEIGHT") != std::string::npos)
+      {
+        size_t value_pos = line.find("Value:");
+        if (value_pos != std::string::npos)
+        {
+          size_t comma_pos = line.find(",", value_pos);
+          if (comma_pos != std::string::npos)
+          {
+            std::string value_str = line.substr(value_pos + 6, comma_pos - (value_pos + 6));
+            try
+            {
+              input_height = std::stoll(value_str);
+              height_found = true;
+              RCLCPP_DEBUG(logger_, "Found preprocess input height: %ld", input_height);
+            }
+            catch (const std::exception& e)
+            {
+              RCLCPP_ERROR(logger_, "Failed to parse input height: %s", e.what());
+            }
+          }
+        }
+      }
+
+      // If we found both parameters, we can stop reading the file
+      if (width_found && height_found)
+      {
+        break;
+      }
+    }
+
+    // Store the parameters in the implementation if found
+    if (width_found && height_found)
+    {
+      preprocess_input_width_ = input_width;
+      preprocess_input_height_ = input_height;
+      RCLCPP_INFO(logger_, "Preprocess expects input dimensions: %ldx%ld", preprocess_input_width_,
+                  preprocess_input_height_);
+      return true;
+    }
+    else
+    {
+      RCLCPP_WARN(logger_, "Could not find preprocess input dimensions in %s", param_file_path.c_str());
+      return false;
+    }
   }
 
   bool load_inference(const std::string& model_path)
@@ -782,6 +877,19 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
 
   if (pimpl_->drpai_preprocess_loaded_)
   {
+    // Check if the input image matches the expected dimensions for preprocess
+    if (pimpl_->preprocess_input_width_ > 0 && pimpl_->preprocess_input_height_ > 0)
+    {
+      // Optionally, we could resize the image if it doesn't match the expected dimensions
+      if (input.original_image.cols != pimpl_->preprocess_input_width_ ||
+          input.original_image.rows != pimpl_->preprocess_input_height_)
+      {
+        RCLCPP_WARN(get_logger(), "Input image size (%dx%d) doesn't match preprocess expected size (%ldx%ld)",
+                    input.original_image.cols, input.original_image.rows, pimpl_->preprocess_input_width_,
+                    pimpl_->preprocess_input_height_);
+      }
+    }
+
     // Copy the original image to DMA buffer and drpai will do the ROI cropping
     auto& dma_buffer = pimpl_->drpai_buffer_;
     memcpy(dma_buffer->memory, input.original_image.ptr(),
