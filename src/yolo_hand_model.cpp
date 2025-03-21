@@ -12,19 +12,11 @@ public:
   int input_height = 640;
   int input_width = 640;
   int num_classes = 1;  // Just hands
-  int max_detections = 100;
-  float conf_threshold = 0.25f;
+  float conf_threshold = 0.35f;
   float iou_threshold = 0.45f;
 
   // Scale factors for input preprocessing
   cv::Rect current_roi;
-  float scale_x;
-  float scale_y;
-  cv::Point2f offset;
-
-  // YOLO-specific parameters
-  int num_anchors = 3;                                  // Default for YOLOv5/v8
-  std::vector<float> strides = { 8.0f, 16.0f, 32.0f };  // Common strides in YOLO models
 };
 
 YOLOHandModel::YOLOHandModel() : BaseModel(), pimpl_(std::make_unique<Impl>())
@@ -63,13 +55,6 @@ void YOLOHandModel::extract_model_specific_shapes(const ModelShapeInfo& shape_in
 
 cv::Mat YOLOHandModel::preprocess(const ModelInput& input)
 {
-  // Validate input
-  if (input.original_image.empty())
-  {
-    RCLCPP_ERROR(get_logger(), "Empty input image for preprocessing");
-    return cv::Mat();
-  }
-
   // Store ROI for postprocessing
   pimpl_->current_roi = input.roi;
 
@@ -108,11 +93,6 @@ cv::Mat YOLOHandModel::software_preprocess(const ModelInput& input)
   cv::Rect padding;
   cv::Mat img_resized;
   std::tie(img_resized, ratio, padding) = letterbox(img, target_size);
-
-  // Store letterboxing parameters for use in postprocessing
-  pimpl_->offset = cv::Point2f(padding.x, padding.y);
-  pimpl_->scale_x = ratio;
-  pimpl_->scale_y = ratio;
 
   // BGR to RGB
   cv::Mat img_rgb;
@@ -284,21 +264,15 @@ std::unique_ptr<ModelResult> YOLOHandModel::postprocess(const std::vector<cv::Ma
       float x2 = cx + w / 2.0f;
       float y2 = cy + h / 2.0f;
 
-      // Remove letterboxing effects
-      // Subtract padding offset and adjust for scale
-      float dw = pimpl_->offset.x;
-      float dh = pimpl_->offset.y;
+      // Map coordinates back to original image space using BaseModel's utility method
+      // instead of manually calculating the transformations
+      cv::Point2f top_left = map_coordinates_to_original(cv::Point2f(x1, y1));
+      cv::Point2f bottom_right = map_coordinates_to_original(cv::Point2f(x2, y2));
 
-      x1 = (x1 - dw) / pimpl_->scale_x;
-      y1 = (y1 - dh) / pimpl_->scale_y;
-      x2 = (x2 - dw) / pimpl_->scale_x;
-      y2 = (y2 - dh) / pimpl_->scale_y;
-
-      // Adjust to original ROI coordinates
-      x1 += pimpl_->current_roi.x;
-      y1 += pimpl_->current_roi.y;
-      x2 += pimpl_->current_roi.x;
-      y2 += pimpl_->current_roi.y;
+      x1 = top_left.x;
+      y1 = top_left.y;
+      x2 = bottom_right.x;
+      y2 = bottom_right.y;
 
       // Clip boxes to image bounds
       x1 = std::max(0.0f, x1);
