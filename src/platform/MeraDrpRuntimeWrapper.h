@@ -21,7 +21,7 @@
  *
 */
 #include <tvm/runtime/module.h>
-#include "rclcpp/rclcpp.hpp" // For ROS2 logger
+#include <rclcpp/rclcpp.hpp> // For ROS2 logger
 
 enum class InOutDataType {
   FLOAT32,

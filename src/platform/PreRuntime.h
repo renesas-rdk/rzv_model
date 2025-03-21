@@ -62,7 +62,7 @@
 
 #include <builtin_fp16.h>
 
-#include "rclcpp/rclcpp.hpp" // For ROS2 logger
+#include <rclcpp/rclcpp.hpp> // For ROS2 logger
 
 /***********************************************************************************************************************
 * Macro
