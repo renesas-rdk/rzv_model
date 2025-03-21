@@ -181,6 +181,38 @@ public:
   int64_t preprocess_input_width_ = 0;
   int64_t preprocess_input_height_ = 0;
 
+  // Structure to record transformation parameters for coordinate recovery
+  struct TransformationParams
+  {
+    // Original image properties
+    cv::Size original_size;
+    cv::Rect roi;
+
+    // Letterbox parameters from original to preprocessed
+    float letterbox_scale;
+    cv::Rect letterbox_padding;  // [left, top, right, bottom]
+
+    // Any additional transformations from preprocessing to inference
+    float inference_scale;
+    cv::Rect inference_padding;
+
+    // valid flag
+    bool processed = false;
+
+    TransformationParams()
+      : original_size(0, 0)
+      , roi(0, 0, 0, 0)
+      , letterbox_scale(1.0f)
+      , letterbox_padding(0, 0, 0, 0)
+      , inference_scale(1.0f)
+      , inference_padding(0, 0, 0, 0)
+    {
+    }
+  };
+
+  // Store the latest transformation parameters
+  TransformationParams transform_params_;
+
   std::unique_ptr<DmaBuffer> allocate_dma_buffer(const uint32_t size)
   {
     auto dma_buffer = std::make_unique<DmaBuffer>();
@@ -253,9 +285,7 @@ public:
 
     drpai_preprocess_loaded_ = true;
 
-    inspect_preprocess_params(preprocess_path.string());
-
-    return true;
+    return inspect_preprocess_params(preprocess_path.string());
   }
 
   bool inspect_preprocess_params(const std::string& preprocess_path)
@@ -343,7 +373,7 @@ public:
     }
     else
     {
-      RCLCPP_WARN(logger_, "Could not find preprocess input dimensions in %s", param_file_path.c_str());
+      RCLCPP_ERROR(logger_, "Could not find preprocess input dimensions in %s", param_file_path.c_str());
       return false;
     }
   }
@@ -466,7 +496,7 @@ public:
           dims.push_back(static_cast<int>(dim));
         }
         // Reverse dimensions for OpenCV (which uses row-major order)
-        std::reverse(dims.begin(), dims.end());
+        // std::reverse(dims.begin(), dims.end());
 
         try
         {
@@ -499,15 +529,8 @@ public:
       return;
     }
 
-    // Store the output tensors for later use
     output_tensors_ = output_tensors;
-
-    // Log the number of output tensors and their shapes
     RCLCPP_DEBUG(logger_, "Generated %zu output tensors", output_tensors_.size());
-    for (size_t i = 0; i < output_tensors_.size(); ++i)
-    {
-      RCLCPP_DEBUG(logger_, "Output tensor %zu shape: %dx%d", i, output_tensors_[i].rows, output_tensors_[i].cols);
-    }
   }
 
   bool inspect_model_shapes(const std::string& model_path)
@@ -852,7 +875,27 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
     RCLCPP_ERROR(get_logger(), "Model not loaded");
     return nullptr;
   }
+
+  // Store original image size and ROI
+  pimpl_->transform_params_ = Impl::TransformationParams();
+  pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
+  pimpl_->transform_params_.roi = input.roi;
+
   cv::Mat processed = this->preprocess(input);
+
+  // Re-calculate the transformation in case of software preprocessing
+  if (!pimpl_->transform_params_.processed)
+  {
+    pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
+    pimpl_->transform_params_.roi = input.roi;
+    auto [letterboxed, scale, padding] =
+        letterbox(input.original_image, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
+                  cv::Scalar(0, 0, 0), true, false);
+    pimpl_->transform_params_.inference_scale = scale;
+    pimpl_->transform_params_.inference_padding = padding;
+    pimpl_->transform_params_.processed = true;
+  }
+
   auto output_tensors = this->inference(processed);
   return this->postprocess(output_tensors);
 }
@@ -875,20 +918,44 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
 {
   cv::Mat preprocessed;
 
+  // Validate input
+  if (input.original_image.empty())
+  {
+    RCLCPP_ERROR(get_logger(), "Empty input image for preprocessing");
+    return cv::Mat();
+  }
+
   if (pimpl_->drpai_preprocess_loaded_)
   {
-    // Check if the input image matches the expected dimensions for preprocess
-    if (pimpl_->preprocess_input_width_ > 0 && pimpl_->preprocess_input_height_ > 0)
+    // Letterbox the image if it doesn't match the expected dimensions
+    if (input.original_image.cols != pimpl_->preprocess_input_width_ ||
+        input.original_image.rows != pimpl_->preprocess_input_height_)
     {
-      // Optionally, we could resize the image if it doesn't match the expected dimensions
-      if (input.original_image.cols != pimpl_->preprocess_input_width_ ||
-          input.original_image.rows != pimpl_->preprocess_input_height_)
-      {
-        RCLCPP_WARN(get_logger(), "Input image size (%dx%d) doesn't match preprocess expected size (%ldx%ld)",
-                    input.original_image.cols, input.original_image.rows, pimpl_->preprocess_input_width_,
-                    pimpl_->preprocess_input_height_);
-      }
+      RCLCPP_DEBUG(get_logger(), "Input image dimensions do not match preprocess expectations, letterboxing");
+      auto [letterboxed, scale, padding] =
+          letterbox(input.original_image, cv::Size(pimpl_->preprocess_input_width_, pimpl_->preprocess_input_height_));
+
+      // Store letterbox parameters
+      pimpl_->transform_params_.letterbox_scale = scale;
+      pimpl_->transform_params_.letterbox_padding = padding;
+
+      preprocessed = letterboxed;
+      RCLCPP_DEBUG(get_logger(), "Letterboxed image to %dx%d with scale %.2f", preprocessed.cols, preprocessed.rows,
+                   scale);
     }
+    else
+    {
+      preprocessed = input.original_image;
+      pimpl_->transform_params_.letterbox_scale = 1.0f;
+    }
+
+    // Get inference scale and padding based on preprocessing and model input
+    auto [letterboxed, scale, padding] =
+        letterbox(preprocessed, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
+                  cv::Scalar(0, 0, 0), false, false);
+    pimpl_->transform_params_.inference_scale = scale;
+    pimpl_->transform_params_.inference_padding = padding;
+    pimpl_->transform_params_.processed = true;
 
     // Copy the original image to DMA buffer and drpai will do the ROI cropping
     auto& dma_buffer = pimpl_->drpai_buffer_;
@@ -896,7 +963,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
            input.original_image.total() * input.original_image.elemSize());
     pimpl_->flush_dma_buffer(dma_buffer);
 
-    // TODO: Update ROI parameters to DRPAI preprocess
+    // TODO: Adjust and Update ROI parameters to DRPAI preprocess
 
     // Hardware-accelerated preprocessing using DRPAI
     void* output_data;
@@ -907,6 +974,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     {
       RCLCPP_WARN(get_logger(), "Hardware preprocessing failed, falling back to model-specific software preprocessing");
       preprocessed = software_preprocess(input);
+      pimpl_->transform_params_ = Impl::TransformationParams();
     }
     else
     {
@@ -918,6 +986,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     // Fallback to model-specific software preprocessing
     RCLCPP_DEBUG(get_logger(), "No hardware preprocessing available, using software preprocessing");
     preprocessed = software_preprocess(input);
+    pimpl_->transform_params_ = Impl::TransformationParams();
   }
 
   return preprocessed;
@@ -951,7 +1020,7 @@ rclcpp::Logger& BaseModel::get_logger() const
 
 // Add the letterbox implementation here, outside of the Impl class
 std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, const cv::Size& new_shape,
-                                                          const cv::Scalar& color, bool center_align)
+                                                          const cv::Scalar& color, bool center_align, bool do_resize)
 {
   // Current shape [height, width]
   cv::Size shape(im.cols, im.rows);
@@ -991,22 +1060,66 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
   cv::Mat resized;
   cv::Mat result;
 
-  // Only resize if necessary
-  if (shape.width != new_unpad_width || shape.height != new_unpad_height)
+  // Only perform resize and padding if do_resize is true
+  if (do_resize)
   {
-    cv::resize(im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+    // Resize only if necessary
+    if (shape.width != new_unpad_width || shape.height != new_unpad_height)
+    {
+      cv::resize(im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+    }
+    else
+    {
+      // Just use a reference to avoid copy
+      resized = im;
+    }
+
+    // Add border padding
+    cv::copyMakeBorder(resized, result, top, bottom, left, right, cv::BORDER_CONSTANT, color);
   }
   else
   {
-    // Just use a reference to avoid copy
-    resized = im;
+    // If we're not resizing, just return an empty matrix
+    result = cv::Mat();
   }
 
-  // Add border padding
-  cv::copyMakeBorder(resized, result, top, bottom, left, right, cv::BORDER_CONSTANT, color);
-
-  // Return padded image, scale ratio, and padding coordinates for later use in postprocessing
+  // Return padded image (or empty image if do_resize is false), scale ratio, and padding coordinates
   return std::make_tuple(result, r, cv::Rect(left, top, right, bottom));
+}
+
+cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f& point)
+{
+  const auto& params = pimpl_->transform_params_;
+
+  if (!params.processed)
+  {
+    RCLCPP_WARN(get_logger(), "Transformation parameters not initialized, coordinates may be incorrect");
+    return point;
+  }
+
+  cv::Point2f mapped_point = point;
+
+  // Step 1: Remove padding applied during inference
+  mapped_point.x -= params.inference_padding.x;
+  mapped_point.y -= params.inference_padding.y;
+
+  // Step 2: Scale back from the inference scale
+  mapped_point.x /= params.inference_scale;
+  mapped_point.y /= params.inference_scale;
+
+  // Step 3: Remove padding applied during letterboxing (if hardware preprocessing was used)
+  mapped_point.x -= params.letterbox_padding.x;
+  mapped_point.y -= params.letterbox_padding.y;
+
+  // Step 4: Scale back from letterbox scale (if hardware preprocessing was used)
+  mapped_point.x /= params.letterbox_scale;
+  mapped_point.y /= params.letterbox_scale;
+
+  // Step 5: Map back to original image coordinates considering ROI
+  mapped_point.x += params.roi.x;
+  mapped_point.y += params.roi.y;
+
+  return mapped_point;
 }
 
 }  // namespace rzv_model
