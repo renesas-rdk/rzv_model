@@ -319,17 +319,33 @@ std::unique_ptr<ModelResult> YOLOHandModel::postprocess(const std::vector<cv::Ma
   std::vector<int> indices =
       non_maximum_suppression(bboxes, confidences, pimpl_->conf_threshold, pimpl_->iou_threshold);
 
-  // Add NMS-filtered detections to result
-  for (int idx : indices)
+  // Find the detection with highest confidence
+  if (!indices.empty())
   {
-    result->detections.push_back(detections[idx]);
-  }
+    // Find the detection with the highest confidence score
+    int best_idx = -1;
+    float best_score = 0.0f;
 
-  // Calculate overall score as the highest confidence among all detections
-  result->score = 0.0f;
-  for (const auto& detection : result->detections)
+    for (int idx : indices)
+    {
+      if (detections[idx].confidence > best_score)
+      {
+        best_score = detections[idx].confidence;
+        best_idx = idx;
+      }
+    }
+
+    // Add only the highest confidence detection to the result
+    if (best_idx >= 0)
+    {
+      result->detections.push_back(detections[best_idx]);
+      result->score = detections[best_idx].confidence;
+    }
+  }
+  else
   {
-    result->score = std::max(result->score, detection.confidence);
+    // No detections passed NMS
+    result->score = 0.0f;
   }
 
   return result;
