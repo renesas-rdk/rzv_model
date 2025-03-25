@@ -12,7 +12,7 @@ public:
   int input_height = 640;
   int input_width = 640;
   int num_classes = 1;  // Just hands
-  float conf_threshold = 0.35f;
+  float conf_threshold = 0.2f;
   float iou_threshold = 0.45f;
 
   // Scale factors for input preprocessing
@@ -88,19 +88,33 @@ cv::Mat YOLOHandModel::software_preprocess(const ModelInput& input)
   cv::Mat img = input.original_image(input.roi).clone();
   cv::Size target_size(pimpl_->input_width, pimpl_->input_height);
 
-  // Use letterbox method from BaseModel
+  // Convert from YUV422 (YUYV) to RGB if needed
+  cv::Mat rgb_img;
+  if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
+  {
+    cv::Mat bgr_img;
+    cv::cvtColor(img, bgr_img, cv::COLOR_YUV2BGR_YUYV);
+    cv::cvtColor(bgr_img, rgb_img, cv::COLOR_BGR2RGB);
+  }
+  else if (img.type() == CV_8UC3)
+  {
+    cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
+  }
+  else
+  {
+    RCLCPP_ERROR(get_logger(), "Unsupported image format: type=%d", img.type());
+    return cv::Mat();
+  }
+
+  // Use letterbox to resize and pad the image
   float ratio;
   cv::Rect padding;
   cv::Mat img_resized;
-  std::tie(img_resized, ratio, padding) = letterbox(img, target_size);
-
-  // BGR to RGB
-  cv::Mat img_rgb;
-  cv::cvtColor(img_resized, img_rgb, cv::COLOR_BGR2RGB);
+  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size);
 
   // Convert to float and normalize to 0-1
   cv::Mat img_norm;
-  img_rgb.convertTo(img_norm, CV_32F, 1.0 / 255.0);
+  img_resized.convertTo(img_norm, CV_32F, 1.0 / 255.0);
 
   // Transpose from HWC to CHW format
   std::vector<cv::Mat> channels(3);
