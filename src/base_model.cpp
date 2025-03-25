@@ -536,17 +536,6 @@ public:
   bool inspect_model_shapes(const std::string& model_path)
   {
     std::string json_path = model_path + "/deploy.json";
-    // Try alternative JSON names if the default is not found
-    if (!std::ifstream(json_path).good())
-    {
-      // Check for deploy_rtmpose.json
-      json_path = model_path + "/deploy_rtmpose.json";
-      if (!std::ifstream(json_path).good())
-      {
-        // Check for deploy_mp.json
-        json_path = model_path + "/deploy_mp.json";
-      }
-    }
 
     std::ifstream json_file(json_path);
     if (!json_file.is_open())
@@ -625,34 +614,42 @@ public:
 
             std::string subarray = json_content.substr(pos + 1, subarray_end - pos - 1);
 
-            // Extract the first number from the subarray
-            std::string trimmed_subarray = subarray;
-            size_t first_comma = trimmed_subarray.find(",");
-            if (first_comma != std::string::npos)
+            // Split the subarray string by commas to get each value
+            std::vector<int> subarray_values;
+            std::stringstream ss(subarray);
+            std::string value;
+            while (std::getline(ss, value, ','))
             {
-              trimmed_subarray = trimmed_subarray.substr(0, first_comma);
-            }
+              // Remove whitespace
+              value.erase(std::remove_if(value.begin(), value.end(), [](char c) { return std::isspace(c); }),
+                          value.end());
 
-            // Remove any whitespace from the string
-            trimmed_subarray.erase(std::remove_if(trimmed_subarray.begin(), trimmed_subarray.end(),
-                                                  [](char c) { return std::isspace(c); }),
-                                   trimmed_subarray.end());
-
-            if (!trimmed_subarray.empty())
-            {
-              try
+              if (!value.empty())
               {
-                int node_idx = std::stoi(trimmed_subarray);
-                output_indices.push_back(node_idx);
-                // Update max_output_idx as we find each node index
-                if (node_idx > max_output_idx)
+                try
                 {
-                  max_output_idx = node_idx;
+                  subarray_values.push_back(std::stoi(value));
+                }
+                catch (const std::exception& e)
+                {
+                  RCLCPP_ERROR(logger_, "Failed to parse head value: %s", e.what());
                 }
               }
-              catch (const std::exception& e)
+            }
+
+            // We need at least two values: node_idx and output_idx
+            if (subarray_values.size() >= 2)
+            {
+              //int node_idx = subarray_values[0];
+              int output_idx = subarray_values[1];
+
+              // Use the second value (output index) for shape mapping
+              output_indices.push_back(output_idx);
+
+              // Update max_output_idx
+              if (output_idx > max_output_idx)
               {
-                RCLCPP_ERROR(logger_, "Failed to parse node index: %s", e.what());
+                max_output_idx = output_idx;
               }
             }
 
@@ -894,9 +891,63 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
     pimpl_->transform_params_.inference_scale = scale;
     pimpl_->transform_params_.inference_padding = padding;
     pimpl_->transform_params_.processed = true;
+    RCLCPP_DEBUG(get_logger(), "Re-calculated transformation parameters for software preprocessing");
   }
 
+  // Output transformation parameters
+  RCLCPP_DEBUG(get_logger(), "Transformation parameters:");
+  RCLCPP_DEBUG(get_logger(), "Original size: %dx%d", pimpl_->transform_params_.original_size.width,
+               pimpl_->transform_params_.original_size.height);
+  RCLCPP_DEBUG(get_logger(), "ROI: %d,%d %dx%d", pimpl_->transform_params_.roi.x, pimpl_->transform_params_.roi.y,
+               pimpl_->transform_params_.roi.width, pimpl_->transform_params_.roi.height);
+  RCLCPP_DEBUG(get_logger(), "Letterbox scale: %.2f", pimpl_->transform_params_.letterbox_scale);
+  RCLCPP_DEBUG(get_logger(), "Letterbox padding: %d,%d %d,%d", pimpl_->transform_params_.letterbox_padding.x,
+               pimpl_->transform_params_.letterbox_padding.y, pimpl_->transform_params_.letterbox_padding.width,
+               pimpl_->transform_params_.letterbox_padding.height);
+  RCLCPP_DEBUG(get_logger(), "Inference scale: %.2f", pimpl_->transform_params_.inference_scale);
+  RCLCPP_DEBUG(get_logger(), "Inference padding: %d,%d %d,%d", pimpl_->transform_params_.inference_padding.x,
+               pimpl_->transform_params_.inference_padding.y, pimpl_->transform_params_.inference_padding.width,
+               pimpl_->transform_params_.inference_padding.height);
+
+  // Output first 256 input tensor values
+  RCLCPP_DEBUG(get_logger(), "Input tensor values: %s",
+               [&processed]() {
+                 std::string values = "";
+                 const int max_values = 256;
+                 const float* tensor_data = processed.ptr<float>();
+                 // Cast both to the same type (size_t) for std::min
+                 for (size_t i = 0; i < std::min(static_cast<size_t>(max_values), processed.total()); i++)
+                 {
+                   values += std::to_string(tensor_data[i]);
+                   if (i < std::min(static_cast<size_t>(max_values), processed.total()) - 1)
+                     values += ", ";
+                 }
+                 return values;
+               }()
+                   .c_str());
+
   auto output_tensors = this->inference(processed);
+
+  // Output first 256 output tensor values
+  for (size_t i = 0; i < output_tensors.size(); i++)
+  {
+    RCLCPP_DEBUG(get_logger(), "Output tensor %zu values: %s", i,
+                 [&output_tensors, i]() {
+                   std::string values = "";
+                   const int max_values = 256;
+                   const float* tensor_data = output_tensors[i].ptr<float>();
+                   // Cast both to the same type (size_t) for std::min
+                   for (size_t j = 0; j < std::min(static_cast<size_t>(max_values), output_tensors[i].total()); j++)
+                   {
+                     values += std::to_string(tensor_data[j]);
+                     if (j < std::min(static_cast<size_t>(max_values), output_tensors[i].total()) - 1)
+                       values += ", ";
+                   }
+                   return values;
+                 }()
+                     .c_str());
+  }
+
   return this->postprocess(output_tensors);
 }
 
