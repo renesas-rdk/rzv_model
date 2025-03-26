@@ -10,17 +10,10 @@ namespace rzv_model
 class YOLOXModel::Impl
 {
 public:
-  int input_height = 640;
-  int input_width = 640;
   int num_classes = 20;  // Default to Pascal VOC classes
   float conf_threshold = 0.25f;
   float iou_threshold = 0.45f;
   std::vector<std::string> class_names;
-
-  // Scale factors and padding for input preprocessing
-  cv::Rect current_roi;
-  float scale_factor = 1.0f;
-  cv::Rect padding;
 };
 
 YOLOXModel::YOLOXModel() : BaseModel(), pimpl_(std::make_unique<Impl>())
@@ -86,49 +79,16 @@ std::string YOLOXModel::get_default_model_path() const
   return "";
 }
 
-void YOLOXModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
-{
-  if (!shape_info.input_shape.empty())
-  {
-    pimpl_->input_height = shape_info.input_height();
-    pimpl_->input_width = shape_info.input_width();
-  }
-}
-
 cv::Mat YOLOXModel::preprocess(const ModelInput& input)
 {
-  // Store ROI for postprocessing
-  pimpl_->current_roi = input.roi;
-
-  // Validate ROI bounds
-  cv::Rect safe_roi = input.roi & cv::Rect(0, 0, input.original_image.cols, input.original_image.rows);
-  if (safe_roi.area() <= 0)
-  {
-    RCLCPP_WARN(get_logger(), "Invalid ROI, using full image instead");
-    safe_roi = cv::Rect(0, 0, input.original_image.cols, input.original_image.rows);
-    pimpl_->current_roi = safe_roi;
-  }
-
-  // Choose processing path
-  if (is_preprocess_loaded())
-  {
-    // Hardware preprocessing path
-    RCLCPP_DEBUG(get_logger(), "Using hardware preprocessing");
-    return BaseModel::preprocess(input);
-  }
-
-  // Software preprocessing path
-  RCLCPP_DEBUG(get_logger(), "Using software preprocessing, target size: %dx%d", pimpl_->input_width,
-               pimpl_->input_height);
-
-  return software_preprocess(input);
+  return BaseModel::preprocess(input);
 }
 
 cv::Mat YOLOXModel::software_preprocess(const ModelInput& input)
 {
   // Extract the ROI
   cv::Mat img = input.original_image(input.roi).clone();
-  cv::Size target_size(pimpl_->input_width, pimpl_->input_height);
+  cv::Size target_size(get_shape_info().input_width(), get_shape_info().input_height());
 
   // Convert from YUV422 (YUYV) to RGB if needed
   cv::Mat rgb_img;
@@ -154,19 +114,14 @@ cv::Mat YOLOXModel::software_preprocess(const ModelInput& input)
   cv::Mat img_resized;
   std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size);
 
-  // Store scale factor and padding for postprocessing
-  pimpl_->scale_factor = ratio;
-  pimpl_->padding = padding;
-
-  // Convert to float and normalize to 0-1
-  cv::Mat img_norm;
-  img_resized.convertTo(img_norm, CV_32F, 1.0 / 255.0);
+  // Skip normalization but convert to float32 (keep values in 0-255 range)
+  img_resized.convertTo(img_resized, CV_32F);
 
   // Transpose from HWC to CHW format
   std::vector<cv::Mat> channels(3);
-  cv::split(img_norm, channels);
+  cv::split(img_resized, channels);
 
-  // Create the final preprocessed image
+  // Create the final preprocessed image as float32
   cv::Mat preprocessed(1, 3 * target_size.height * target_size.width, CV_32F);
   float* preprocessed_ptr = preprocessed.ptr<float>();
 
@@ -198,7 +153,7 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
   std::vector<int> class_ids;
   std::vector<std::string> class_names;
 
-  int input_w = pimpl_->input_width;
+  int input_w = get_shape_info().input_width();
   int num_classes = pimpl_->num_classes;
 
   // Process each of the output tensors (from different FPN levels)
@@ -332,12 +287,6 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
     // Map coordinates back to original image space
     cv::Point2f top_left = map_coordinates_to_original(cv::Point2f(x1, y1));
     cv::Point2f bottom_right = map_coordinates_to_original(cv::Point2f(x2, y2));
-
-    // Clip boxes to image bounds
-    top_left.x = std::max(0.0f, top_left.x);
-    top_left.y = std::max(0.0f, top_left.y);
-    bottom_right.x = std::min(static_cast<float>(pimpl_->current_roi.width), bottom_right.x);
-    bottom_right.y = std::min(static_cast<float>(pimpl_->current_roi.height), bottom_right.y);
 
     // Calculate box width and height
     float box_w = bottom_right.x - top_left.x;
