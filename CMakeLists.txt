@@ -16,6 +16,7 @@ add_library(${PROJECT_NAME} SHARED
   src/base_model.cpp
   src/hrnet_model.cpp
   src/yolo_hand_model.cpp
+  src/yolox_model.cpp
   src/utils.cpp
 )
 
