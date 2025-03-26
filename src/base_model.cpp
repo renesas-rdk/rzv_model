@@ -640,7 +640,7 @@ public:
             // We need at least two values: node_idx and output_idx
             if (subarray_values.size() >= 2)
             {
-              //int node_idx = subarray_values[0];
+              // int node_idx = subarray_values[0];
               int output_idx = subarray_values[1];
 
               // Use the second value (output index) for shape mapping
@@ -984,7 +984,8 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     {
       RCLCPP_DEBUG(get_logger(), "Input image dimensions do not match preprocess expectations, letterboxing");
       auto [letterboxed, scale, padding] =
-          letterbox(input.original_image, cv::Size(pimpl_->preprocess_input_width_, pimpl_->preprocess_input_height_));
+          letterbox(input.original_image, cv::Size(pimpl_->preprocess_input_width_, pimpl_->preprocess_input_height_),
+                    cv::Scalar(0, 0, 0), false, true);
 
       // Store letterbox parameters
       pimpl_->transform_params_.letterbox_scale = scale;
@@ -1008,10 +1009,9 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     pimpl_->transform_params_.inference_padding = padding;
     pimpl_->transform_params_.processed = true;
 
-    // Copy the original image to DMA buffer and drpai will do the ROI cropping
+    // Copy the input image for DRPAI preprocessing to DMA buffer
     auto& dma_buffer = pimpl_->drpai_buffer_;
-    memcpy(dma_buffer->memory, input.original_image.ptr(),
-           input.original_image.total() * input.original_image.elemSize());
+    memcpy(dma_buffer->memory, preprocessed.ptr(), preprocessed.total() * preprocessed.elemSize());
     pimpl_->flush_dma_buffer(dma_buffer);
 
     // TODO: Adjust and Update ROI parameters to DRPAI preprocess
