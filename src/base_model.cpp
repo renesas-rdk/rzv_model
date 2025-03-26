@@ -873,10 +873,17 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
     return nullptr;
   }
 
+  // Validate ROI bounds
+  cv::Rect safe_roi = input.roi & cv::Rect(0, 0, input.original_image.cols, input.original_image.rows);
+  if (safe_roi.area() <= 0)
+  {
+    RCLCPP_WARN(get_logger(), "Invalid ROI, using full image instead");
+  }
+
   // Store original image size and ROI
   pimpl_->transform_params_ = Impl::TransformationParams();
   pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
-  pimpl_->transform_params_.roi = input.roi;
+  pimpl_->transform_params_.roi = safe_roi;
 
   cv::Mat processed = this->preprocess(input);
 
@@ -884,7 +891,7 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
   if (!pimpl_->transform_params_.processed)
   {
     pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
-    pimpl_->transform_params_.roi = input.roi;
+    pimpl_->transform_params_.roi = safe_roi;
     auto [letterboxed, scale, padding] =
         letterbox(input.original_image, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
                   cv::Scalar(0, 0, 0), true, false);
