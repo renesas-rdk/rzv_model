@@ -70,8 +70,9 @@ std::vector<int> Utils::non_maximum_suppression(const std::vector<cv::Rect>& box
   if (boxes.empty())
     return indices;
 
-  // Sort scores and get sorted indices
+  // Filter and collect score-index pairs that meet the threshold
   std::vector<std::pair<float, int>> score_index_pairs;
+  score_index_pairs.reserve(scores.size());  // Pre-allocate memory
   for (size_t i = 0; i < scores.size(); ++i)
   {
     if (scores[i] >= score_threshold)
@@ -80,37 +81,61 @@ std::vector<int> Utils::non_maximum_suppression(const std::vector<cv::Rect>& box
     }
   }
 
+  // Early return if no boxes pass the score threshold
+  if (score_index_pairs.empty())
+    return indices;
+
+  // Early return if only one box passes the score threshold
+  if (score_index_pairs.size() == 1)
+  {
+    indices.push_back(score_index_pairs[0].second);
+    return indices;
+  }
+
   // Sort by score in descending order
   std::sort(score_index_pairs.begin(), score_index_pairs.end(),
             [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; });
 
-  // Apply NMS
-  std::vector<bool> is_suppressed(boxes.size(), false);
+  // Pre-allocate memory for results (assuming we'll keep some percentage of boxes)
+  indices.reserve(score_index_pairs.size() / 2);
+
+  // Apply NMS - only use is_suppressed for filtered boxes
+  std::vector<bool> is_suppressed(score_index_pairs.size(), false);
   for (size_t i = 0; i < score_index_pairs.size(); ++i)
   {
     int idx_i = score_index_pairs[i].second;
 
     // Skip if already suppressed
-    if (is_suppressed[idx_i])
+    if (is_suppressed[i])  // Use i instead of idx_i (faster array lookup)
       continue;
 
     // Keep this box
     indices.push_back(idx_i);
 
+    const cv::Rect& rect_i = boxes[idx_i];
+
     // Suppress boxes with lower scores that have high IoU with this box
     for (size_t j = i + 1; j < score_index_pairs.size(); ++j)
     {
-      int idx_j = score_index_pairs[j].second;
-
       // Skip if already suppressed
-      if (is_suppressed[idx_j])
+      if (is_suppressed[j])  // Use j instead of idx_j (faster array lookup)
         continue;
 
+      int idx_j = score_index_pairs[j].second;
+      const cv::Rect& rect_j = boxes[idx_j];
+
+      // Quick rejection test - check if boxes are far apart
+      if (rect_i.x > rect_j.x + rect_j.width || rect_j.x > rect_i.x + rect_i.width ||
+          rect_i.y > rect_j.y + rect_j.height || rect_j.y > rect_i.y + rect_i.height)
+      {
+        continue;  // No overlap, skip IoU calculation
+      }
+
       // Calculate IoU and suppress if higher than threshold
-      float iou = calculate_iou(boxes[idx_i], boxes[idx_j]);
+      float iou = calculate_iou(rect_i, rect_j);
       if (iou > iou_threshold)
       {
-        is_suppressed[idx_j] = true;
+        is_suppressed[j] = true;  // Mark using j instead of idx_j
       }
     }
   }
