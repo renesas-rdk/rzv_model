@@ -180,34 +180,24 @@ cv::Mat YOLOXModel::software_preprocess(const ModelInput& input)
   return preprocessed;
 }
 
-// First, define a struct to store the original detection data before conversion
-struct RawDetection
-{
-  float cx;      // x center
-  float cy;      // y center
-  float width;   // width
-  float height;  // height
-  int class_id;
-  float confidence;
-  std::string class_name;
-};
-
 std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>& output_tensors)
 {
   auto result = std::make_unique<YOLOXDetectionResult>();
 
-  // YOLOX output should have 3 tensors for different scales (large, medium, small objects)
   if (output_tensors.empty())
   {
     RCLCPP_ERROR(get_logger(), "Empty output from YOLOX model");
     return result;
   }
 
-  // Verify we have the expected number of output tensors (typically 3 for FPN outputs)
   RCLCPP_DEBUG(get_logger(), "Processing %zu output tensors", output_tensors.size());
 
-  // Process all tensors and collect raw detections
-  std::vector<RawDetection> raw_detections;
+  // Prepare vectors for detection data
+  std::vector<cv::Rect> bboxes;
+  std::vector<float> confidences;
+  std::vector<int> class_ids;
+  std::vector<std::string> class_names;
+
   int input_w = pimpl_->input_width;
   int num_classes = pimpl_->num_classes;
 
@@ -235,13 +225,10 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
       // Each grid cell predicts one object
       float stride = (float)input_w / width;  // Assuming square input
 
-      // We need to properly address the 4D tensor
       // Create a properly structured Mat view for each channel
       std::vector<cv::Mat> channel_mats(channels);
       for (int c = 0; c < channels; ++c)
       {
-        // Create a simple 2D matrix with proper shape for this channel
-        // Cast to size_t to avoid void* arithmetic warning
         size_t channel_offset = static_cast<size_t>(c) * static_cast<size_t>(height) * static_cast<size_t>(width);
         channel_mats[c] = cv::Mat(height, width, CV_32F, const_cast<float*>(tensor.ptr<float>()) + channel_offset);
       }
@@ -251,7 +238,7 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
       {
         for (int w = 0; w < width; ++w)
         {
-          // Access objectness confidence from channel 4
+          // Check objectness confidence
           float obj_conf = channel_mats[4].at<float>(h, w);
           if (obj_conf < pimpl_->conf_threshold)
           {
@@ -272,45 +259,45 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
             }
           }
 
-          // Skip if no class is confident enough
-          if (max_class_id == -1 || max_class_conf < pimpl_->conf_threshold)
-          {
-            continue;
-          }
-
-          // Combine confidences: obj_conf * class_conf
+          // Skip if no class is confident enough or combined confidence is too low
           float confidence = obj_conf * max_class_conf;
-          if (confidence < pimpl_->conf_threshold)
+          if (max_class_id == -1 || confidence < pimpl_->conf_threshold)
           {
             continue;
           }
 
           // Extract bounding box coordinates
-          float cx = (channel_mats[0].at<float>(h, w) + w) * stride;              // x center
-          float cy = (channel_mats[1].at<float>(h, w) + h) * stride;              // y center
-          float width_val = std::exp(channel_mats[2].at<float>(h, w)) * stride;   // width
-          float height_val = std::exp(channel_mats[3].at<float>(h, w)) * stride;  // height
+          float cx = (channel_mats[0].at<float>(h, w) + w) * stride;
+          float cy = (channel_mats[1].at<float>(h, w) + h) * stride;
+          float width_val = std::exp(channel_mats[2].at<float>(h, w)) * stride;
+          float height_val = std::exp(channel_mats[3].at<float>(h, w)) * stride;
 
-          // Store raw detection (without conversion to original image space yet)
-          RawDetection raw_detection;
-          raw_detection.cx = cx;
-          raw_detection.cy = cy;
-          raw_detection.width = width_val;
-          raw_detection.height = height_val;
-          raw_detection.class_id = max_class_id;
-          raw_detection.confidence = confidence;
+          // Convert from center format to corner format for NMS
+          float x = cx - width_val / 2.0f;
+          float y = cy - height_val / 2.0f;
 
-          // Add class name if available
+          // Filter out small boxes (moved from post-NMS processing)
+          if (width_val < 5.0f || height_val < 5.0f)
+          {
+            continue;
+          }
+
+          bboxes.push_back(cv::Rect(static_cast<int>(std::round(x)), static_cast<int>(std::round(y)),
+                                    static_cast<int>(std::round(width_val)), static_cast<int>(std::round(height_val))));
+          confidences.push_back(confidence);
+          class_ids.push_back(max_class_id);
+
+          // Get class name
+          std::string class_name;
           if (max_class_id >= 0 && max_class_id < static_cast<int>(pimpl_->class_names.size()))
           {
-            raw_detection.class_name = pimpl_->class_names[max_class_id];
+            class_name = pimpl_->class_names[max_class_id];
           }
           else
           {
-            raw_detection.class_name = "class_" + std::to_string(max_class_id);
+            class_name = "class_" + std::to_string(max_class_id);
           }
-
-          raw_detections.push_back(raw_detection);
+          class_names.push_back(class_name);
         }
       }
     }
@@ -318,22 +305,6 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
     {
       RCLCPP_WARN(get_logger(), "Unexpected tensor format at index %zu. Dims: %d", tensor_idx, tensor.dims);
     }
-  }
-
-  // Extract bboxes and confidences for NMS
-  // For NMS, we'll use the standard [x, y, width, height] format
-  std::vector<cv::Rect> bboxes;
-  std::vector<float> confidences;
-
-  for (const auto& raw_det : raw_detections)
-  {
-    // Convert from center format to corner format for NMS
-    float x = raw_det.cx - raw_det.width / 2.0f;
-    float y = raw_det.cy - raw_det.height / 2.0f;
-    bboxes.push_back(cv::Rect(static_cast<int>(std::round(x)), static_cast<int>(std::round(y)),
-                              static_cast<int>(std::round(raw_det.width)),
-                              static_cast<int>(std::round(raw_det.height))));
-    confidences.push_back(raw_det.confidence);
   }
 
   // Debug the bounding boxes before NMS
@@ -346,76 +317,53 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
   // Apply Non-Maximum Suppression
   std::vector<int> indices =
       Utils::non_maximum_suppression(bboxes, confidences, pimpl_->conf_threshold, pimpl_->iou_threshold);
-
-  // Debug indices from NMS
   RCLCPP_DEBUG(get_logger(), "NMS returned %zu indices", indices.size());
 
-  // Now convert the kept raw detections to the final YOLOXDetection format
-  if (!indices.empty())
+  // Process the kept detections
+  float best_score = 0.0f;
+  for (int idx : indices)
   {
-    for (int idx : indices)
-    {
-      const auto& raw_det = raw_detections[idx];
+    // Convert detection to original image space
+    float x1 = bboxes[idx].x;
+    float y1 = bboxes[idx].y;
+    float x2 = x1 + bboxes[idx].width;
+    float y2 = y1 + bboxes[idx].height;
 
-      // Convert [cx, cy, width, height] to [x1, y1, x2, y2]
-      float x1 = raw_det.cx - raw_det.width / 2.0f;
-      float y1 = raw_det.cy - raw_det.height / 2.0f;
-      float x2 = raw_det.cx + raw_det.width / 2.0f;
-      float y2 = raw_det.cy + raw_det.height / 2.0f;
+    // Map coordinates back to original image space
+    cv::Point2f top_left = map_coordinates_to_original(cv::Point2f(x1, y1));
+    cv::Point2f bottom_right = map_coordinates_to_original(cv::Point2f(x2, y2));
 
-      // Map coordinates back to original image space
-      cv::Point2f top_left = map_coordinates_to_original(cv::Point2f(x1, y1));
-      cv::Point2f bottom_right = map_coordinates_to_original(cv::Point2f(x2, y2));
+    // Clip boxes to image bounds
+    top_left.x = std::max(0.0f, top_left.x);
+    top_left.y = std::max(0.0f, top_left.y);
+    bottom_right.x = std::min(static_cast<float>(pimpl_->current_roi.width), bottom_right.x);
+    bottom_right.y = std::min(static_cast<float>(pimpl_->current_roi.height), bottom_right.y);
 
-      x1 = top_left.x;
-      y1 = top_left.y;
-      x2 = bottom_right.x;
-      y2 = bottom_right.y;
+    // Calculate box width and height
+    float box_w = bottom_right.x - top_left.x;
+    float box_h = bottom_right.y - top_left.y;
 
-      // Clip boxes to image bounds
-      x1 = std::max(0.0f, x1);
-      y1 = std::max(0.0f, y1);
-      x2 = std::min(static_cast<float>(pimpl_->current_roi.width), x2);
-      y2 = std::min(static_cast<float>(pimpl_->current_roi.height), y2);
+    // Create final detection
+    YOLOXDetection detection;
+    detection.bbox = cv::Rect(static_cast<int>(std::round(top_left.x)), static_cast<int>(std::round(top_left.y)),
+                              static_cast<int>(std::round(box_w)), static_cast<int>(std::round(box_h)));
+    detection.class_id = class_ids[idx];
+    detection.confidence = confidences[idx];
+    detection.class_name = class_names[idx];
+    detection.is_valid = true;
 
-      // Calculate box width and height
-      float box_w = x2 - x1;
-      float box_h = y2 - y1;
+    result->detections.push_back(detection);
+    best_score = std::max(best_score, detection.confidence);
 
-      // Filter out small boxes
-      if (box_w < 5.0f || box_h < 5.0f)
-      {
-        continue;
-      }
-
-      // Create final detection
-      YOLOXDetection detection;
-      detection.bbox = cv::Rect(static_cast<int>(std::round(x1)), static_cast<int>(std::round(y1)),
-                                static_cast<int>(std::round(box_w)), static_cast<int>(std::round(box_h)));
-      detection.class_id = raw_det.class_id;
-      detection.confidence = raw_det.confidence;
-      detection.class_name = raw_det.class_name;
-      detection.is_valid = true;
-
-      result->detections.push_back(detection);
-
-      RCLCPP_DEBUG(get_logger(), "Final detection: %s at: %d, %d, %d, %d with score %0.2f",
-                   detection.class_name.c_str(), detection.bbox.x, detection.bbox.y, detection.bbox.width,
-                   detection.bbox.height, detection.confidence);
-    }
-
-    // Set highest confidence as overall score
-    float best_score = 0.0f;
-    for (const auto& det : result->detections)
-    {
-      best_score = std::max(best_score, det.confidence);
-    }
-    result->score = best_score;
+    RCLCPP_DEBUG(get_logger(), "Final detection: %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
+                 detection.bbox.x, detection.bbox.y, detection.bbox.width, detection.bbox.height, detection.confidence);
   }
-  else
+
+  // Set highest confidence as overall score
+  result->score = indices.empty() ? 0.0f : best_score;
+
+  if (indices.empty())
   {
-    // No detections passed NMS
-    result->score = 0.0f;
     RCLCPP_DEBUG(get_logger(), "No detections passed NMS");
   }
 
