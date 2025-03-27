@@ -34,7 +34,7 @@ std::unique_ptr<ModelResult> YOLOXHandModel::postprocess(const std::vector<cv::M
 {
   // This method handles the Unified Detection Tensor format:
   // - Shape: [batch, num_boxes, box_data] where box_data contains:
-  //   Positions 0-3: Bounding box parameters (cx, cy, width, height) normalized to 0-1
+  //   Positions 0-3: Bounding box parameters (cx, cy, width, height) in absolute pixel coordinates
   //   Position 4: Object confidence score
   //   Positions 5+: Class probabilities for each object class
 
@@ -62,9 +62,6 @@ std::unique_ptr<ModelResult> YOLOXHandModel::postprocess(const std::vector<cv::M
   std::vector<float> confidences;
   std::vector<int> class_ids;
   std::vector<std::string> class_names;
-
-  int input_w = get_shape_info().input_width();
-  int input_h = get_shape_info().input_height();
 
   // The tensor should have shape [batch, num_boxes, box_data]
   // Where box_data contains x, y, w, h, conf, and class probabilities
@@ -121,17 +118,17 @@ std::unique_ptr<ModelResult> YOLOXHandModel::postprocess(const std::vector<cv::M
         continue;
       }
 
-      // Extract the bounding box coordinates (normalized to 0-1)
+      // Extract the bounding box coordinates (in absolute pixel coordinates)
       float cx = data_ptr[box_idx + 0];      // center x
       float cy = data_ptr[box_idx + 1];      // center y
       float width = data_ptr[box_idx + 2];   // width
       float height = data_ptr[box_idx + 3];  // height
 
-      // Convert to pixel coordinates
-      float x = (cx - width / 2) * input_w;
-      float y = (cy - height / 2) * input_h;
-      float w = width * input_w;
-      float h = height * input_h;
+      // Convert center coordinates to top-left coordinates
+      float x = cx - width / 2;
+      float y = cy - height / 2;
+      float w = width;
+      float h = height;
 
       // Filter out small boxes
       if (w < 5.0f || h < 5.0f)
