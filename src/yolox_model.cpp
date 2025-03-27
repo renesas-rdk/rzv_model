@@ -137,6 +137,15 @@ cv::Mat YOLOXModel::software_preprocess(const ModelInput& input)
 
 std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>& output_tensors)
 {
+  // YOLOX output explanation:
+  // - Format: Multi-scale Feature Maps (FPN) with shape [1, 25, H, W]
+  // - Each tensor represents detections at a different scale (typically 80×80, 40×40, and 20×20)
+  //   allowing detection of objects at various sizes
+  // - The 25 channels contain:
+  //   Channels 0-3: Four bounding box parameters (x, y, width, height)
+  //   Channel 4: Object confidence score
+  //   Channels 5-24: Class probabilities for 20 object classes
+
   auto result = std::make_unique<YOLOXDetectionResult>();
 
   if (output_tensors.empty())
@@ -317,6 +326,21 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
   }
 
   return result;
+}
+
+float YOLOXModel::get_confidence_threshold() const
+{
+  return pimpl_->conf_threshold;
+}
+
+float YOLOXModel::get_iou_threshold() const
+{
+  return pimpl_->iou_threshold;
+}
+
+const std::vector<std::string>& YOLOXModel::get_class_names() const
+{
+  return pimpl_->class_names;
 }
 
 }  // namespace rzv_model

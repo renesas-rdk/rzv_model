@@ -32,6 +32,10 @@ public:
   void set_confidence_threshold(float threshold);
   void set_iou_threshold(float threshold);
 
+  float get_confidence_threshold() const;
+  float get_iou_threshold() const;
+  const std::vector<std::string>& get_class_names() const;
+
 protected:
   std::string get_default_model_path() const override;
   cv::Mat preprocess(const ModelInput& input) override;
