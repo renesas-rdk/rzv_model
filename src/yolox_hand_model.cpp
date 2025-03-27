@@ -58,7 +58,7 @@ std::unique_ptr<ModelResult> YOLOXHandModel::postprocess(const std::vector<cv::M
                tensor.size[1], tensor.size[2]);
 
   // Prepare vectors for detection data
-  std::vector<cv::Rect> bboxes;
+  std::vector<cv::Rect2f> bboxes;
   std::vector<float> confidences;
   std::vector<int> class_ids;
   std::vector<std::string> class_names;
@@ -136,8 +136,7 @@ std::unique_ptr<ModelResult> YOLOXHandModel::postprocess(const std::vector<cv::M
         continue;
       }
 
-      bboxes.push_back(cv::Rect(static_cast<int>(std::round(x)), static_cast<int>(std::round(y)),
-                                static_cast<int>(std::round(w)), static_cast<int>(std::round(h))));
+      bboxes.push_back(cv::Rect2f(x, y, w, h));
       confidences.push_back(confidence);
       class_ids.push_back(max_class_id);
 

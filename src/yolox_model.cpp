@@ -157,7 +157,7 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
   RCLCPP_DEBUG(get_logger(), "Processing %zu output tensors", output_tensors.size());
 
   // Prepare vectors for detection data
-  std::vector<cv::Rect> bboxes;
+  std::vector<cv::Rect2f> bboxes;
   std::vector<float> confidences;
   std::vector<int> class_ids;
   std::vector<std::string> class_names;
@@ -246,8 +246,7 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
             continue;
           }
 
-          bboxes.push_back(cv::Rect(static_cast<int>(std::round(x)), static_cast<int>(std::round(y)),
-                                    static_cast<int>(std::round(width_val)), static_cast<int>(std::round(height_val))));
+          bboxes.push_back(cv::Rect2f(x, y, width_val, height_val));
           confidences.push_back(confidence);
           class_ids.push_back(max_class_id);
 
@@ -271,12 +270,6 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
     }
   }
 
-  // Debug the bounding boxes before NMS
-  for (size_t i = 0; i < bboxes.size(); i++)
-  {
-    RCLCPP_DEBUG(get_logger(), "Before NMS: box %zu: [%d, %d, %d, %d] with score %0.2f", i, bboxes[i].x, bboxes[i].y,
-                 bboxes[i].width, bboxes[i].height, confidences[i]);
-  }
 
   // Apply Non-Maximum Suppression
   std::vector<int> indices =
