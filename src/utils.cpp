@@ -43,6 +43,49 @@ cv::Mat Utils::bgr_to_yuv422(const cv::Mat& bgr_image, YUV422Format format)
   return yuv422;
 }
 
+cv::Mat Utils::rgba_to_yuv422(const cv::Mat& rgba_image, YUV422Format format)
+{
+  // First convert RGBA to RGB by dropping the alpha channel
+  cv::Mat rgb_image;
+  cv::cvtColor(rgba_image, rgb_image, cv::COLOR_RGBA2RGB);
+
+  // Then convert RGB to YUV
+  cv::Mat yuv;
+  cv::cvtColor(rgb_image, yuv, cv::COLOR_RGB2YUV);
+
+  // Create YUV422 format image
+  cv::Mat yuv422 = cv::Mat(rgba_image.rows, rgba_image.cols, CV_8UC2);
+
+  for (int i = 0; i < rgba_image.rows; i++)
+  {
+    for (int j = 0; j < rgba_image.cols; j += 2)
+    {
+      // For each 2x1 block of pixels
+      if (j + 1 < rgba_image.cols)
+      {
+        if (format == YUV422Format::YUYV)
+        {
+          // YUYV format (Y0, U0, Y1, V0)
+          yuv422.at<cv::Vec2b>(i, j)[0] = yuv.at<cv::Vec3b>(i, j)[0];          // Y0
+          yuv422.at<cv::Vec2b>(i, j)[1] = yuv.at<cv::Vec3b>(i, j)[1];          // U0
+          yuv422.at<cv::Vec2b>(i, j + 1)[0] = yuv.at<cv::Vec3b>(i, j + 1)[0];  // Y1
+          yuv422.at<cv::Vec2b>(i, j + 1)[1] = yuv.at<cv::Vec3b>(i, j)[2];      // V0
+        }
+        else
+        {
+          // UYVY format (U0, Y0, V0, Y1)
+          yuv422.at<cv::Vec2b>(i, j)[0] = yuv.at<cv::Vec3b>(i, j)[1];          // U0
+          yuv422.at<cv::Vec2b>(i, j)[1] = yuv.at<cv::Vec3b>(i, j)[0];          // Y0
+          yuv422.at<cv::Vec2b>(i, j + 1)[0] = yuv.at<cv::Vec3b>(i, j)[2];      // V0
+          yuv422.at<cv::Vec2b>(i, j + 1)[1] = yuv.at<cv::Vec3b>(i, j + 1)[0];  // Y1
+        }
+      }
+    }
+  }
+
+  return yuv422;
+}
+
 float Utils::calculate_iou(const cv::Rect2f& rect1, const cv::Rect2f& rect2)
 {
   float x_left = std::max(rect1.x, rect2.x);
