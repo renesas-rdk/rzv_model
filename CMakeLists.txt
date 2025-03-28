@@ -8,6 +8,7 @@ endif()
 # find dependencies
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
 
 # create target
 add_library(${PROJECT_NAME} SHARED
@@ -45,6 +46,7 @@ target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
 ament_target_dependencies(${PROJECT_NAME}
   rclcpp
   ament_index_cpp
+  geometry_msgs
 )
 
 # Non-ROS2 dependencies

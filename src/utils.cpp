@@ -186,4 +186,100 @@ std::vector<int> Utils::non_maximum_suppression(const std::vector<cv::Rect2f>& b
   return indices;
 }
 
+void Utils::encode_bounding_box_to_poses(geometry_msgs::msg::PoseArray& pose_array, const cv::Rect& bbox,
+                                         const std::string& class_name, const int class_id, const float confidence)
+{
+  float x1 = static_cast<float>(bbox.x);
+  float y1 = static_cast<float>(bbox.y);
+  float x2 = static_cast<float>(bbox.x + bbox.width);
+  float y2 = static_cast<float>(bbox.y + bbox.height);
+  float z1 = 0.0f;  // Front plane
+  float z2 = 0.0f;  // Back plane (same as front for 2D bbox)
+
+  // Bottom face (z=0)
+  std::vector<std::array<float, 3>> corners = {
+    { x1, y1, z1 },  // 0: bottom-left-front
+    { x2, y1, z1 },  // 1: bottom-right-front
+    { x2, y2, z1 },  // 2: bottom-right-back
+    { x1, y2, z1 },  // 3: bottom-left-back
+
+    // Top face (z=0 for 2D bbox, would be z2 for 3D)
+    { x1, y1, z2 },  // 4: top-left-front
+    { x2, y1, z2 },  // 5: top-right-front
+    { x2, y2, z2 },  // 6: top-right-back
+    { x1, y2, z2 }   // 7: top-left-back
+  };
+
+  // Add each corner as a pose
+  for (size_t i = 0; i < corners.size(); i++)
+  {
+    const auto& corner = corners[i];
+    geometry_msgs::msg::Pose pose;
+    pose.position.x = corner[0];
+    pose.position.y = corner[1];
+    pose.position.z = corner[2];
+
+    // Store metadata in pose orientation components
+    // Default quaternion values
+    pose.orientation.w = 1.0;
+    pose.orientation.x = 0.0;
+    pose.orientation.y = 0.0;
+    pose.orientation.z = 0.0;
+
+    // Store different parts of metadata in different points' orientations
+    switch (i)
+    {
+      case 0:  // First point: class_id and confidence
+        pose.orientation.x = static_cast<double>(class_id);
+        pose.orientation.y = confidence;
+        break;
+
+      case 1:  // Second point: class_name characters 0-3
+        if (class_name.length() > 0)
+        {
+          pose.orientation.x = class_name.length() >= 1 ? static_cast<double>(class_name[0]) : 0.0;
+          pose.orientation.y = class_name.length() >= 2 ? static_cast<double>(class_name[1]) : 0.0;
+          pose.orientation.z = class_name.length() >= 3 ? static_cast<double>(class_name[2]) : 0.0;
+        }
+        break;
+
+      case 2:  // Third point: class_name characters 4-7
+        if (class_name.length() > 3)
+        {
+          pose.orientation.w = class_name.length() >= 4 ? static_cast<double>(class_name[3]) : 1.0;
+          pose.orientation.x = class_name.length() >= 5 ? static_cast<double>(class_name[4]) : 0.0;
+          pose.orientation.y = class_name.length() >= 6 ? static_cast<double>(class_name[5]) : 0.0;
+          pose.orientation.z = class_name.length() >= 7 ? static_cast<double>(class_name[6]) : 0.0;
+        }
+        break;
+
+      case 3:  // Fourth point: class_name characters 8-11
+        if (class_name.length() > 7)
+        {
+          pose.orientation.w = class_name.length() >= 8 ? static_cast<double>(class_name[7]) : 1.0;
+          pose.orientation.x = class_name.length() >= 9 ? static_cast<double>(class_name[8]) : 0.0;
+          pose.orientation.y = class_name.length() >= 10 ? static_cast<double>(class_name[9]) : 0.0;
+          pose.orientation.z = class_name.length() >= 11 ? static_cast<double>(class_name[10]) : 0.0;
+        }
+        break;
+
+      case 4:  // Fifth point: class_name characters 12-15
+        if (class_name.length() > 11)
+        {
+          pose.orientation.w = class_name.length() >= 12 ? static_cast<double>(class_name[11]) : 1.0;
+          pose.orientation.x = class_name.length() >= 13 ? static_cast<double>(class_name[12]) : 0.0;
+          pose.orientation.y = class_name.length() >= 14 ? static_cast<double>(class_name[13]) : 0.0;
+          pose.orientation.z = class_name.length() >= 15 ? static_cast<double>(class_name[14]) : 0.0;
+        }
+        break;
+
+      default:
+        // Use default identity quaternion for remaining points
+        break;
+    }
+
+    pose_array.poses.push_back(pose);
+  }
+}
+
 }  // namespace rzv_model

@@ -2,6 +2,8 @@
 
 #include <opencv2/opencv.hpp>
 #include <vector>
+#include <geometry_msgs/msg/pose_array.hpp>
+#include <string>
 
 namespace rzv_model
 {
@@ -28,6 +30,11 @@ public:
   static std::vector<int> non_maximum_suppression(const std::vector<cv::Rect2f>& boxes,
                                                   const std::vector<float>& scores, float score_threshold,
                                                   float iou_threshold);
+
+  // Encode bounding box with metadata into a PoseArray for visualization
+  static void encode_bounding_box_to_poses(geometry_msgs::msg::PoseArray& pose_array, const cv::Rect& bbox,
+                                           const std::string& class_name = "", const int class_id = 0,
+                                           const float confidence = 0.0f);
 };
 
 }  // namespace rzv_model
