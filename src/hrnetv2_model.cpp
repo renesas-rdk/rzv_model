@@ -1,4 +1,5 @@
 #include "rzv_model/hrnetv2_model.hpp"
+#include "rzv_model/utils.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
 namespace rzv_model
@@ -28,23 +29,8 @@ HRNetV2Model::~HRNetV2Model() = default;
 
 std::string HRNetV2Model::get_default_model_path() const
 {
-  // Try to find model using environment or package paths
-  try
-  {
-    // First attempt: Use package share directory
-    std::string install_dir = ament_index_cpp::get_package_share_directory("rzv_model");
-    std::string model_path = install_dir + "/config/models/hrnetv2_hand_landmark";
-    return model_path;
-  }
-  catch (const std::exception& e)
-  {
-    // Don't try to log from a const method that gets called during static/global initialization
-    // This can cause issues with rclcpp logger not being fully initialized yet
-    // RCLCPP_WARN(get_logger(), "Failed to find model using package prefix: %s", e.what());
-    return "";
-  }
-
-  // Fallback to empty string if all methods fail
+  // Base implementation returns an empty string
+  // Derived classes should override this to provide a default path
   return "";
 }
 
@@ -67,59 +53,87 @@ void HRNetV2Model::extract_model_specific_shapes(const ModelShapeInfo& shape_inf
       pimpl_->output_height = output_shape[2];
       pimpl_->output_width = output_shape[3];
     }
+    else if (output_shape.size() == 3)
+    {
+      // If output shape is [num_joints, height, width]
+      pimpl_->num_joints = output_shape[0];
+      pimpl_->output_height = output_shape[1];
+      pimpl_->output_width = output_shape[2];
+    }
+    else
+    {
+      RCLCPP_ERROR(get_logger(), "Unexpected output shape size: %zu", output_shape.size());
+    }
   }
 }
 
 cv::Mat HRNetV2Model::preprocess(const ModelInput& input)
 {
-  // Store ROI for postprocessing
-  pimpl_->current_roi = input.roi;
-
-  if (is_preprocess_loaded())
-  {
-    // Hardware preprocessing path
-    return BaseModel::preprocess(input);
-  }
-
-  // Software preprocessing path
-  return software_preprocess(input);
+  return BaseModel::preprocess(input);
 }
 
 cv::Mat HRNetV2Model::software_preprocess(const ModelInput& input)
 {
-  // Extract ROI from original image
-  cv::Mat roi = input.original_image(input.roi).clone();
+  // Extract the ROI
+  cv::Mat img = input.original_image(input.roi).clone();
+  cv::Size target_size(get_shape_info().input_width(), get_shape_info().input_height());
 
-  // Use letterbox method from BaseModel for aspect ratio preserving resize
-  cv::Mat padded;
-  float scale;
+  // Convert from YUV422 (YUYV) to RGB if needed
+  cv::Mat rgb_img;
+  if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
+  {
+    cv::Mat bgr_img;
+    cv::cvtColor(img, bgr_img, cv::COLOR_YUV2BGR_YUYV);
+    cv::cvtColor(bgr_img, rgb_img, cv::COLOR_BGR2RGB);
+  }
+  else if (img.type() == CV_8UC3)
+  {
+    cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
+  }
+  else
+  {
+    RCLCPP_ERROR(get_logger(), "Unsupported image format: type=%d", img.type());
+    return cv::Mat();
+  }
+
+  // Use letterbox to resize and pad the image
+  float ratio;
   cv::Rect padding;
-  std::tie(padded, scale, padding) =
-      letterbox(roi, cv::Size(pimpl_->input_width, pimpl_->input_height), cv::Scalar(0, 0, 0),  // Black padding
-                true);                                                                          // Center align
-
-  // Store scale and offset for postprocessing
-  pimpl_->scale_factor = scale;
-  pimpl_->offset = cv::Point2f(padding.x, padding.y);
+  cv::Mat img_resized;
+  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size);
 
   // Convert to float32 and normalize to [0,1]
-  cv::Mat float_img;
-  padded.convertTo(float_img, CV_32F, 1.0 / 255.0);
+  img_resized.convertTo(img_resized, CV_32F, 1.0 / 255.0);
 
   // Normalize using ImageNet mean and std
   std::vector<cv::Mat> channels(3);
-  cv::split(float_img, channels);
+  cv::split(img_resized, channels);
   channels[0] = (channels[0] - 0.485f) / 0.229f;  // B
   channels[1] = (channels[1] - 0.456f) / 0.224f;  // G
   channels[2] = (channels[2] - 0.406f) / 0.225f;  // R
 
-  cv::merge(channels, float_img);
+  // Create the final preprocessed image as float32
+  cv::Mat preprocessed(1, 3 * target_size.height * target_size.width, CV_32F);
+  float* preprocessed_ptr = preprocessed.ptr<float>();
 
-  return float_img;
+  // Transpose from HWC to CHW format
+  for (int c = 0; c < 3; c++)
+  {
+    memcpy(preprocessed_ptr + c * target_size.height * target_size.width, channels[c].data,
+           target_size.height * target_size.width * sizeof(float));
+  }
+
+  return preprocessed;
 }
 
 std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat>& output_tensors)
 {
+  // HRNetV2 output explanation:
+  // - Output is typically a single tensor with heatmaps for each keypoint
+  // - Format: [batch, num_joints, height, width] or [num_joints, height, width]
+  // - Each channel represents a heatmap for a specific body joint
+  // - Higher values in the heatmap indicate higher confidence for joint location
+
   auto result = std::make_unique<KeyPointResult>();
   result->keypoints.resize(pimpl_->num_joints);
 
@@ -143,6 +157,8 @@ std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat
     RCLCPP_ERROR(get_logger(), "Empty heatmaps tensor");
     return result;
   }
+
+  RCLCPP_DEBUG(get_logger(), "Processing heatmaps tensor with dims=%d", heatmaps.dims);
 
   // Process each joint heatmap
   float lowest_score = 1.0f;
@@ -177,10 +193,12 @@ std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat
       continue;
     }
 
+    // Find the location with maximum confidence in the heatmap
     double min_val, max_val;
     cv::Point min_loc, max_loc;
     cv::minMaxLoc(heatmap, &min_val, &max_val, &min_loc, &max_loc);
 
+    // Only consider keypoints above the confidence threshold
     if (max_val > pimpl_->confidence_threshold)
     {
       // Add sub-pixel refinement if point isn't at border
@@ -188,6 +206,7 @@ std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat
       float refined_y = max_loc.y;
       if (max_loc.x > 0 && max_loc.x < (heatmap_width - 1) && max_loc.y > 0 && max_loc.y < (heatmap_height - 1))
       {
+        // Compute sub-pixel location by analyzing neighboring pixel differences
         float diff_x = heatmap.at<float>(max_loc.y, max_loc.x + 1) - heatmap.at<float>(max_loc.y, max_loc.x - 1);
         float diff_y = heatmap.at<float>(max_loc.y + 1, max_loc.x) - heatmap.at<float>(max_loc.y - 1, max_loc.x);
 
@@ -195,17 +214,29 @@ std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat
         refined_y += (diff_y > 0 ? 0.25f : -0.25f);
       }
 
-      // Convert coordinates using refined positions
-      float roi_x = (refined_x * 4 - pimpl_->offset.x) / pimpl_->scale_factor;
-      float roi_y = (refined_y * 4 - pimpl_->offset.y) / pimpl_->scale_factor;
+      // Scale point from heatmap dimensions to input dimensions
+      // Note: Scale factor of 4 is used because heatmap is typically 1/4 the size of the input
+      float x = refined_x * 4;
+      float y = refined_y * 4;
 
-      // Add ROI offset to get coordinates in original image
-      kp.x = roi_x + pimpl_->current_roi.x;
-      kp.y = roi_y + pimpl_->current_roi.y;
+      // Map coordinates back to original image space using the same function as YOLOX
+      cv::Point2f mapped_point = map_coordinates_to_original(cv::Point2f(x, y));
+
+      // Set the keypoint properties
+      kp.x = mapped_point.x;
+      kp.y = mapped_point.y;
       kp.confidence = static_cast<float>(max_val);
       kp.is_valid = true;
 
+      RCLCPP_DEBUG(get_logger(), "Detected keypoint %d at (%.1f, %.1f) with confidence %.2f", joint, kp.x, kp.y,
+                   kp.confidence);
+
       lowest_score = std::min(lowest_score, kp.confidence);
+    }
+    else
+    {
+      RCLCPP_DEBUG(get_logger(), "Keypoint %d below threshold (%.2f < %.2f)", joint, max_val,
+                   pimpl_->confidence_threshold);
     }
   }
 
@@ -213,10 +244,12 @@ std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat
   if (std::any_of(result->keypoints.begin(), result->keypoints.end(), [](const KeyPoint& kp) { return kp.is_valid; }))
   {
     result->score = lowest_score;
+    RCLCPP_DEBUG(get_logger(), "Found valid keypoints with overall score: %.2f", result->score);
   }
   else
   {
     result->score = 0.0f;  // No valid keypoints found
+    RCLCPP_DEBUG(get_logger(), "No valid keypoints found above threshold");
   }
 
   return result;

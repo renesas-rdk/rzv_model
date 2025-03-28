@@ -16,6 +16,7 @@ add_library(${PROJECT_NAME} SHARED
   src/platform/PreRuntimeV2H.cpp
   src/base_model.cpp
   src/gold_yolox_hand_model.cpp
+  src/hrnetv2_hand_landmark_model.cpp
   src/hrnetv2_model.cpp
   src/utils.cpp
   src/yolox_hand_model.cpp
