@@ -34,6 +34,19 @@ std::string HRNetV2Model::get_default_model_path() const
   return "";
 }
 
+void HRNetV2Model::set_confidence_threshold(float threshold)
+{
+  if (threshold >= 0.0f && threshold <= 1.0f)
+  {
+    pimpl_->confidence_threshold = threshold;
+    RCLCPP_INFO(get_logger(), "Set confidence threshold to %.2f", threshold);
+  }
+  else
+  {
+    RCLCPP_WARN(get_logger(), "Invalid confidence threshold: %.2f (must be between 0.0 and 1.0)", threshold);
+  }
+}
+
 void HRNetV2Model::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
 {
   if (!shape_info.input_shape.empty())
