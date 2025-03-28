@@ -1121,19 +1121,80 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
   // Only perform resize and padding if do_resize is true
   if (do_resize)
   {
-    // Resize only if necessary
-    if (shape.width != new_unpad_width || shape.height != new_unpad_height)
+    bool is_yuv422 = (im.type() == CV_8UC2);  // YUV422 is 2 bytes per pixel
+
+    if (is_yuv422)
     {
-      cv::resize(im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+      // For YUV422, we need to ensure width is divisible by 2
+      // since one YUV422 macropixel covers two RGB pixels horizontally
+      if (new_unpad_width % 2 != 0)
+      {
+        new_unpad_width += 1;  // Make sure width is even
+      }
+
+      // Resize the YUV422 image directly
+      // This works because OpenCV resize treats it as a 2-channel image
+      if (shape.width != new_unpad_width || shape.height != new_unpad_height)
+      {
+        cv::resize(im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+      }
+      else
+      {
+        resized = im;
+      }
+
+      // Special handling for padding in YUV422
+      // Make sure padding dimensions are even for YUV422
+      if (left % 2 != 0)
+        left += 1;
+      if (right % 2 != 0)
+        right += 1;
+
+      // Create an appropriately sized YUV422 result image with proper padding
+      result = cv::Mat(new_shape.height, new_shape.width, CV_8UC2);
+
+      // Fill the entire result with appropriate YUV422 padding color
+      // For YUV422_YUY2 format: [Y0, U0, Y1, V0]
+      cv::Vec2b yuv_color;
+
+      // Convert RGB color to YUV (approximate)
+      if (color[0] == color[1] && color[1] == color[2])
+      {
+        // For grayscale colors (same R=G=B values), Y equals that value, U and V are 128
+        yuv_color[0] = static_cast<uchar>(color[0]);  // Y component
+        yuv_color[1] = 128;                           // U component (for grayscale)
+      }
+      else
+      {
+        // Rough approximation for color conversion - better than nothing
+        // This is a simplified RGB to YUV conversion
+        yuv_color[0] = static_cast<uchar>(0.299 * color[2] + 0.587 * color[1] + 0.114 * color[0]);  // Y
+        yuv_color[1] = 128;  // U/V at middle value
+      }
+
+      result.setTo(yuv_color);
+
+      // Copy the resized image into the correctly positioned region of the result
+      cv::Mat roi(result, cv::Rect(left, top, resized.cols, resized.rows));
+      resized.copyTo(roi);
     }
     else
     {
-      // Just use a reference to avoid copy
-      resized = im;
-    }
+      // Normal processing for other formats
+      // Resize only if necessary
+      if (shape.width != new_unpad_width || shape.height != new_unpad_height)
+      {
+        cv::resize(im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+      }
+      else
+      {
+        // Just use a reference to avoid copy
+        resized = im;
+      }
 
-    // Add border padding
-    cv::copyMakeBorder(resized, result, top, bottom, left, right, cv::BORDER_CONSTANT, color);
+      // Add border padding
+      cv::copyMakeBorder(resized, result, top, bottom, left, right, cv::BORDER_CONSTANT, color);
+    }
   }
   else
   {
