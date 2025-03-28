@@ -14,10 +14,12 @@ add_library(${PROJECT_NAME} SHARED
   src/platform/MeraDrpRuntimeWrapper.cpp
   src/platform/PreRuntimeV2H.cpp
   src/base_model.cpp
-  src/hrnet_model.cpp
+  src/gold_yolox_hand_model.cpp
+  src/hrnetv2_model.cpp
+  src/utils.cpp
   src/yolox_hand_model.cpp
   src/yolox_model.cpp
-  src/utils.cpp
+  src/yolox_pascal_voc_model.cpp
 )
 
 # suppress warnings for wrapper files

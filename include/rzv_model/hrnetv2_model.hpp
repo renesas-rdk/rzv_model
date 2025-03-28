@@ -19,13 +19,13 @@ struct KeyPointResult : public ModelResult
   std::vector<KeyPoint> keypoints;
 };
 
-class HRNetModel : public BaseModel
+class HRNetV2Model : public BaseModel
 {
 public:
-  explicit HRNetModel();
-  ~HRNetModel() override;
-  HRNetModel(const HRNetModel&) = delete;
-  HRNetModel& operator=(const HRNetModel&) = delete;
+  explicit HRNetV2Model();
+  ~HRNetV2Model() override;
+  HRNetV2Model(const HRNetV2Model&) = delete;
+  HRNetV2Model& operator=(const HRNetV2Model&) = delete;
 
 protected:
   std::string get_default_model_path() const override;

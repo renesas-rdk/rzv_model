@@ -1,10 +1,10 @@
-#include "rzv_model/hrnet_model.hpp"
+#include "rzv_model/hrnetv2_model.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
 namespace rzv_model
 {
 
-class HRNetModel::Impl
+class HRNetV2Model::Impl
 {
 public:
   int input_height = 256;
@@ -19,21 +19,21 @@ public:
   cv::Point2f offset;
 };
 
-HRNetModel::HRNetModel() : BaseModel(), pimpl_(std::make_unique<Impl>())
+HRNetV2Model::HRNetV2Model() : BaseModel(), pimpl_(std::make_unique<Impl>())
 {
-  RCLCPP_INFO(get_logger(), "HRNet model instance created with default settings");
+  RCLCPP_INFO(get_logger(), "HRNetV2 model instance created with default settings");
 }
 
-HRNetModel::~HRNetModel() = default;
+HRNetV2Model::~HRNetV2Model() = default;
 
-std::string HRNetModel::get_default_model_path() const
+std::string HRNetV2Model::get_default_model_path() const
 {
   // Try to find model using environment or package paths
   try
   {
     // First attempt: Use package share directory
     std::string install_dir = ament_index_cpp::get_package_share_directory("rzv_model");
-    std::string model_path = install_dir + "/config/models/hrnetv2";
+    std::string model_path = install_dir + "/config/models/hrnetv2_hand_landmark";
     return model_path;
   }
   catch (const std::exception& e)
@@ -48,7 +48,7 @@ std::string HRNetModel::get_default_model_path() const
   return "";
 }
 
-void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
+void HRNetV2Model::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
 {
   if (!shape_info.input_shape.empty())
   {
@@ -60,7 +60,7 @@ void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
   {
     const auto& output_shape = shape_info.output_shapes[0];
 
-    // For HRNet, output shape is typically [batch, num_joints, height, width]
+    // For HRNetV2, output shape is typically [batch, num_joints, height, width]
     if (output_shape.size() >= 4)
     {
       pimpl_->num_joints = output_shape[1];
@@ -70,7 +70,7 @@ void HRNetModel::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
   }
 }
 
-cv::Mat HRNetModel::preprocess(const ModelInput& input)
+cv::Mat HRNetV2Model::preprocess(const ModelInput& input)
 {
   // Store ROI for postprocessing
   pimpl_->current_roi = input.roi;
@@ -85,7 +85,7 @@ cv::Mat HRNetModel::preprocess(const ModelInput& input)
   return software_preprocess(input);
 }
 
-cv::Mat HRNetModel::software_preprocess(const ModelInput& input)
+cv::Mat HRNetV2Model::software_preprocess(const ModelInput& input)
 {
   // Extract ROI from original image
   cv::Mat roi = input.original_image(input.roi).clone();
@@ -118,7 +118,7 @@ cv::Mat HRNetModel::software_preprocess(const ModelInput& input)
   return float_img;
 }
 
-std::unique_ptr<ModelResult> HRNetModel::postprocess(const std::vector<cv::Mat>& output_tensors)
+std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat>& output_tensors)
 {
   auto result = std::make_unique<KeyPointResult>();
   result->keypoints.resize(pimpl_->num_joints);
@@ -130,7 +130,7 @@ std::unique_ptr<ModelResult> HRNetModel::postprocess(const std::vector<cv::Mat>&
     return result;
   }
 
-  // For HRNet, we typically have a single output tensor with heatmaps
+  // For HRNetV2, we typically have a single output tensor with heatmaps
   const cv::Mat& heatmaps = output_tensors[0];
 
   // Calculate expected dimensions

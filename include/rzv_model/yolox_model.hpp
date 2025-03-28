@@ -22,11 +22,11 @@ struct YOLOXDetectionResult : public ModelResult
   std::vector<YOLOXDetection> detections;
 };
 
-class YOLOXModel : public BaseModel
+class YoloxModel : public BaseModel
 {
 public:
-  YOLOXModel();
-  virtual ~YOLOXModel();
+  YoloxModel();
+  virtual ~YoloxModel();
 
   void set_class_names(const std::vector<std::string>& class_names);
   void set_confidence_threshold(float threshold);

@@ -5,15 +5,14 @@
 namespace rzv_model
 {
 
-class YOLOXHandModel : public YOLOXModel
+class YoloxHandModel : public YoloxModel
 {
 public:
-  YOLOXHandModel();
-  virtual ~YOLOXHandModel();
+  YoloxHandModel();
+  virtual ~YoloxHandModel();
 
 protected:
   std::string get_default_model_path() const override;
-  std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat>& output_tensors) override;
 };
 
 }  // namespace rzv_model

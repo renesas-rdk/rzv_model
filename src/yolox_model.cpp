@@ -7,7 +7,7 @@
 namespace rzv_model
 {
 
-class YOLOXModel::Impl
+class YoloxModel::Impl
 {
 public:
   int num_classes = 20;  // Default to Pascal VOC classes
@@ -16,26 +16,24 @@ public:
   std::vector<std::string> class_names;
 };
 
-YOLOXModel::YOLOXModel() : BaseModel(), pimpl_(std::make_unique<Impl>())
+YoloxModel::YoloxModel() : BaseModel(), pimpl_(std::make_unique<Impl>())
 {
   RCLCPP_INFO(get_logger(), "YOLOX model instance created with default settings");
 
-  // Default Pascal VOC class names (can be overridden with set_class_names)
-  pimpl_->class_names = { "aeroplane", "bicycle",     "bird",  "boat",        "bottle", "bus",      "car",
-                          "cat",       "chair",       "cow",   "diningtable", "dog",    "horse",    "motorbike",
-                          "person",    "pottedplant", "sheep", "sofa",        "train",  "tvmonitor" };
+  // Default class names (can be overridden with set_class_names)
+  pimpl_->class_names = { "empty" };
 }
 
-YOLOXModel::~YOLOXModel() = default;
+YoloxModel::~YoloxModel() = default;
 
-void YOLOXModel::set_class_names(const std::vector<std::string>& class_names)
+void YoloxModel::set_class_names(const std::vector<std::string>& class_names)
 {
   pimpl_->class_names = class_names;
   pimpl_->num_classes = static_cast<int>(class_names.size());
   RCLCPP_INFO(get_logger(), "Set %d class names for YOLOX model", pimpl_->num_classes);
 }
 
-void YOLOXModel::set_confidence_threshold(float threshold)
+void YoloxModel::set_confidence_threshold(float threshold)
 {
   if (threshold >= 0.0f && threshold <= 1.0f)
   {
@@ -48,7 +46,7 @@ void YOLOXModel::set_confidence_threshold(float threshold)
   }
 }
 
-void YOLOXModel::set_iou_threshold(float threshold)
+void YoloxModel::set_iou_threshold(float threshold)
 {
   if (threshold >= 0.0f && threshold <= 1.0f)
   {
@@ -61,30 +59,19 @@ void YOLOXModel::set_iou_threshold(float threshold)
   }
 }
 
-std::string YOLOXModel::get_default_model_path() const
+std::string YoloxModel::get_default_model_path() const
 {
-  // Try to find model using package paths
-  try
-  {
-    std::string install_dir = ament_index_cpp::get_package_share_directory("rzv_model");
-    std::string model_path = install_dir + "/config/models/yolox";
-    return model_path;
-  }
-  catch (const std::exception& e)
-  {
-    return "";
-  }
-
-  // Fallback to empty string if method fails
+  // Base implementation returns an empty string
+  // Derived classes should override this to provide a default path
   return "";
 }
 
-cv::Mat YOLOXModel::preprocess(const ModelInput& input)
+cv::Mat YoloxModel::preprocess(const ModelInput& input)
 {
   return BaseModel::preprocess(input);
 }
 
-cv::Mat YOLOXModel::software_preprocess(const ModelInput& input)
+cv::Mat YoloxModel::software_preprocess(const ModelInput& input)
 {
   // Extract the ROI
   cv::Mat img = input.original_image(input.roi).clone();
@@ -135,7 +122,7 @@ cv::Mat YOLOXModel::software_preprocess(const ModelInput& input)
   return preprocessed;
 }
 
-std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>& output_tensors)
+std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>& output_tensors)
 {
   // YOLOX output explanation:
   // - Format: Multi-scale Feature Maps (FPN) with shape [1, 25, H, W]
@@ -270,7 +257,6 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
     }
   }
 
-
   // Apply Non-Maximum Suppression
   std::vector<int> indices =
       Utils::non_maximum_suppression(bboxes, confidences, pimpl_->conf_threshold, pimpl_->iou_threshold);
@@ -321,17 +307,17 @@ std::unique_ptr<ModelResult> YOLOXModel::postprocess(const std::vector<cv::Mat>&
   return result;
 }
 
-float YOLOXModel::get_confidence_threshold() const
+float YoloxModel::get_confidence_threshold() const
 {
   return pimpl_->conf_threshold;
 }
 
-float YOLOXModel::get_iou_threshold() const
+float YoloxModel::get_iou_threshold() const
 {
   return pimpl_->iou_threshold;
 }
 
-const std::vector<std::string>& YOLOXModel::get_class_names() const
+const std::vector<std::string>& YoloxModel::get_class_names() const
 {
   return pimpl_->class_names;
 }
