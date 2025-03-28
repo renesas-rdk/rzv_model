@@ -1,6 +1,6 @@
 #include "rzv_model/yolox_model.hpp"
 #include "rzv_model/utils.hpp"
-#include <ament_index_cpp/get_package_prefix.hpp>
+#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <cmath>
 #include <algorithm>
 
@@ -66,8 +66,8 @@ std::string YOLOXModel::get_default_model_path() const
   // Try to find model using package paths
   try
   {
-    std::string install_dir = ament_index_cpp::get_package_prefix("rzv_model");
-    std::string model_path = install_dir + "/lib/rzv_model/config/models/yolox";
+    std::string install_dir = ament_index_cpp::get_package_share_directory("rzv_model");
+    std::string model_path = install_dir + "/config/models/yolox";
     return model_path;
   }
   catch (const std::exception& e)

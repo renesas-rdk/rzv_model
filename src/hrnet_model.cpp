@@ -1,5 +1,5 @@
 #include "rzv_model/hrnet_model.hpp"
-#include <ament_index_cpp/get_package_prefix.hpp>
+#include <ament_index_cpp/get_package_share_directory.hpp>
 
 namespace rzv_model
 {
@@ -32,8 +32,8 @@ std::string HRNetModel::get_default_model_path() const
   try
   {
     // First attempt: Use package share directory
-    std::string install_dir = ament_index_cpp::get_package_prefix("rzv_model");
-    std::string model_path = install_dir + "/lib/rzv_model/config/models/hrnetv2";
+    std::string install_dir = ament_index_cpp::get_package_share_directory("rzv_model");
+    std::string model_path = install_dir + "/config/models/hrnetv2";
     return model_path;
   }
   catch (const std::exception& e)

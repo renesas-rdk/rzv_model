@@ -69,7 +69,7 @@ install(
 
 install(
   DIRECTORY config/
-  DESTINATION lib/${PROJECT_NAME}/config/
+  DESTINATION share/${PROJECT_NAME}/config/
 )
 
 ament_export_include_directories(include)
