@@ -30,12 +30,6 @@ extern "C" {
 namespace rzv_model
 {
 
-namespace
-{
-static PreRuntime* g_pre_runtime = new PreRuntime();
-static MeraDrpRuntimeWrapper* g_drp_runtime = new MeraDrpRuntimeWrapper();
-}  // namespace
-
 struct DmaBuffer
 {
   uint32_t index;
@@ -48,6 +42,9 @@ struct DmaBuffer
 class BaseModel::Impl
 {
 public:
+  static PreRuntime* pre_runtime_;
+  static MeraDrpRuntimeWrapper* drp_runtime_;
+
   Impl() : logger_(rclcpp::get_logger("Model"))
   {
     RCLCPP_DEBUG(logger_, "Initializing model base");
@@ -277,7 +274,7 @@ public:
       return true;
     }
 
-    if (g_pre_runtime->Load(preprocess_path.string()) != 0)
+    if (pre_runtime_->Load(preprocess_path.string()) != 0)
     {
       RCLCPP_ERROR(logger_, "Failed to load preprocess");
       return false;
@@ -322,7 +319,6 @@ public:
             {
               input_width = std::stoll(value_str);
               width_found = true;
-              RCLCPP_DEBUG(logger_, "Found preprocess input width: %ld", input_width);
             }
             catch (const std::exception& e)
             {
@@ -345,7 +341,6 @@ public:
             {
               input_height = std::stoll(value_str);
               height_found = true;
-              RCLCPP_DEBUG(logger_, "Found preprocess input height: %ld", input_height);
             }
             catch (const std::exception& e)
             {
@@ -396,7 +391,7 @@ public:
       return false;
     }
 
-    if (!g_drp_runtime->LoadModel(model_path, start_addr))
+    if (!drp_runtime_->LoadModel(model_path, start_addr))
     {
       RCLCPP_ERROR(logger_, "Failed to load model");
       return false;
@@ -457,10 +452,10 @@ public:
 
     std::vector<cv::Mat> output_tensors;
 
-    int32_t num_output = g_drp_runtime->GetNumOutput();
+    int32_t num_output = drp_runtime_->GetNumOutput();
     for (int32_t i = 0; i < num_output; i++)
     {
-      output = g_drp_runtime->GetOutput(i);
+      output = drp_runtime_->GetOutput(i);
       output_type = std::get<0>(output);
       output_data = std::get<1>(output);
       output_cnt = std::get<2>(output);
@@ -826,6 +821,9 @@ public:
   }
 };
 
+PreRuntime* BaseModel::Impl::pre_runtime_ = new PreRuntime();
+MeraDrpRuntimeWrapper* BaseModel::Impl::drp_runtime_ = new MeraDrpRuntimeWrapper();
+
 BaseModel::BaseModel() : pimpl_(std::make_unique<Impl>())
 {
 }
@@ -1028,7 +1026,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     uint32_t output_size;
     s_preproc_param_t in_param;
     in_param.pre_in_addr = dma_buffer->physical_address;
-    if (g_pre_runtime->Pre(&in_param, &output_data, &output_size) > 0)
+    if (Impl::pre_runtime_->Pre(&in_param, &output_data, &output_size) > 0)
     {
       RCLCPP_WARN(get_logger(), "Hardware preprocessing failed, falling back to model-specific software preprocessing");
       preprocessed = software_preprocess(input);
@@ -1058,8 +1056,8 @@ cv::Mat BaseModel::software_preprocess(const ModelInput& input)
 
 std::vector<cv::Mat> BaseModel::inference(const cv::Mat& processed)
 {
-  g_drp_runtime->SetInput(0, processed.ptr<float>());
-  g_drp_runtime->Run();
+  Impl::drp_runtime_->SetInput(0, processed.ptr<float>());
+  Impl::drp_runtime_->Run();
 
   pimpl_->get_result();
 
