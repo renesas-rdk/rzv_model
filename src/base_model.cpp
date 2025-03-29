@@ -42,12 +42,16 @@ struct DmaBuffer
 class BaseModel::Impl
 {
 public:
-  static PreRuntime* pre_runtime_;
-  static MeraDrpRuntimeWrapper* drp_runtime_;
+  PreRuntime* pre_runtime_;
+  MeraDrpRuntimeWrapper* drp_runtime_;
 
   Impl() : logger_(rclcpp::get_logger("Model"))
   {
     RCLCPP_DEBUG(logger_, "Initializing model base");
+
+    // Initialize the runtime objects
+    pre_runtime_ = new PreRuntime();
+    drp_runtime_ = new MeraDrpRuntimeWrapper();
 
     if (!drpai_.initialize())
     {
@@ -66,6 +70,19 @@ public:
   ~Impl()
   {
     free_dma_buffer(drpai_buffer_);
+
+    // Clean up the runtime objects
+    if (pre_runtime_)
+    {
+      delete pre_runtime_;
+      pre_runtime_ = nullptr;
+    }
+
+    if (drp_runtime_)
+    {
+      delete drp_runtime_;
+      drp_runtime_ = nullptr;
+    }
   }
 
   class Drpai
@@ -821,9 +838,6 @@ public:
   }
 };
 
-PreRuntime* BaseModel::Impl::pre_runtime_ = new PreRuntime();
-MeraDrpRuntimeWrapper* BaseModel::Impl::drp_runtime_ = new MeraDrpRuntimeWrapper();
-
 BaseModel::BaseModel() : pimpl_(std::make_unique<Impl>())
 {
 }
@@ -1026,7 +1040,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     uint32_t output_size;
     s_preproc_param_t in_param;
     in_param.pre_in_addr = dma_buffer->physical_address;
-    if (Impl::pre_runtime_->Pre(&in_param, &output_data, &output_size) > 0)
+    if (pimpl_->pre_runtime_->Pre(&in_param, &output_data, &output_size) > 0)
     {
       RCLCPP_WARN(get_logger(), "Hardware preprocessing failed, falling back to model-specific software preprocessing");
       preprocessed = software_preprocess(input);
@@ -1056,8 +1070,8 @@ cv::Mat BaseModel::software_preprocess(const ModelInput& input)
 
 std::vector<cv::Mat> BaseModel::inference(const cv::Mat& processed)
 {
-  Impl::drp_runtime_->SetInput(0, processed.ptr<float>());
-  Impl::drp_runtime_->Run();
+  pimpl_->drp_runtime_->SetInput(0, processed.ptr<float>());
+  pimpl_->drp_runtime_->Run();
 
   pimpl_->get_result();
 
