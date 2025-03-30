@@ -4,6 +4,7 @@
 #include <fcntl.h>   // for O_RDWR
 #include "rzv_model/base_model.hpp"
 #include <rcpputils/filesystem_helper.hpp>
+#include <mutex>
 
 // Renesas specific
 #include <linux/drpai.h>
@@ -53,7 +54,8 @@ public:
     pre_runtime_ = new PreRuntime();
     drp_runtime_ = new MeraDrpRuntimeWrapper();
 
-    if (!drpai_.initialize())
+    // Use the singleton instance
+    if (!Drpai::get_instance().initialize())
     {
       RCLCPP_ERROR(logger_, "Failed to initialize DRPAI device");
     }
@@ -91,23 +93,82 @@ public:
     static constexpr uint32_t DRPAI_MAX_FREQ = 2;
     static constexpr const char* DRPAI_DEVICE = "/dev/drpai0";
 
-    Drpai()
+    // Get the singleton instance
+    static Drpai& get_instance()
     {
-      fd_ = -1;
+      static Drpai instance;
+      return instance;
     }
+
+    // Delete copy and move constructors/assignments
+    Drpai(const Drpai&) = delete;
+    Drpai& operator=(const Drpai&) = delete;
+    Drpai(Drpai&&) = delete;
+    Drpai& operator=(Drpai&&) = delete;
 
     ~Drpai()
     {
       close();
     }
 
-    bool open(const std::string& device = DRPAI_DEVICE)
+    uint64_t get_start_addr(uint64_t model_size)
     {
-      fd_ = ::open(device.c_str(), O_RDWR);
+      std::lock_guard<std::mutex> lock(mutex_);
       if (fd_ < 0)
+        return 0;
+
+      uint64_t return_addr = current_start_addr_;
+      if (model_size > 0 && (current_start_addr_ + model_size <= max_start_addr_))
+        current_start_addr_ += model_size;
+      else
+        return 0;
+
+      return return_addr;
+    }
+
+    bool initialize()
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (fd_ >= 0)
+        return true;  // Already initialized
+
+      if (!open())
+        return false;
+
+      if (!set_freq())
       {
+        close();
         return false;
       }
+
+      drpai_data_t drpai_data;
+      if (ioctl(fd_, DRPAI_GET_DRPAI_AREA, &drpai_data) == -1)
+      {
+        close();
+        return false;
+      }
+      current_start_addr_ = drpai_data.address;
+      max_start_addr_ = drpai_data.address + drpai_data.size;
+
+      return true;
+    }
+
+  private:
+    // Private constructor for singleton
+    Drpai()
+    {
+      fd_ = -1;
+    }
+
+    bool open(const std::string& device = DRPAI_DEVICE)
+    {
+      if (fd_ >= 0)
+        return true;  // Already open
+
+      fd_ = ::open(device.c_str(), O_RDWR);
+      if (fd_ < 0)
+        return false;
+
       return true;
     }
 
@@ -123,70 +184,28 @@ public:
     bool set_freq()
     {
       if (fd_ < 0)
-      {
         return false;
-      }
 
       uint32_t freq = DRPAI_MAX_FREQ;
 
       if (ioctl(fd_, DRPAI_SET_DRP_MAX_FREQ, &freq) == -1)
-      {
         return false;
-      }
 
       if (ioctl(fd_, DRPAI_SET_DRPAI_FREQ, &freq) == -1)
-      {
         return false;
-      }
 
       return true;
     }
 
-    uint64_t get_start_addr()
-    {
-      if (fd_ < 0)
-      {
-        return 0;
-      }
-
-      drpai_data_t drpai_data;
-      if (ioctl(fd_, DRPAI_GET_DRPAI_AREA, &drpai_data) == -1)
-      {
-        return 0;
-      }
-
-      return drpai_data.address;
-    }
-
-    bool initialize()
-    {
-      if (fd_ >= 0)
-      {
-        return true;  // Already initialized
-      }
-
-      if (!open())
-      {
-        return false;
-      }
-
-      if (!set_freq())
-      {
-        close();
-        return false;
-      }
-
-      return true;
-    }
-
-  private:
     int fd_;
+    uint64_t current_start_addr_;
+    uint64_t max_start_addr_;
+    std::mutex mutex_;  // Protect access to the DRPAI device
   };
 
   static constexpr uint32_t DRPAI_BUFFER_SIZE = 1920 * 1920 * 4;  // Max size supported
 
   rclcpp::Logger logger_;
-  Drpai drpai_;
   std::unique_ptr<DmaBuffer> drpai_buffer_ = allocate_dma_buffer(DRPAI_BUFFER_SIZE);
   std::vector<cv::Mat> output_tensors_;
   bool drpai_preprocess_loaded_ = false;
@@ -291,7 +310,16 @@ public:
       return true;
     }
 
-    if (pre_runtime_->Load(preprocess_path.string()) != 0)
+    uint64_t model_size = inspect_model_memory_size(preprocess_path.string());
+    uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
+    if (start_addr == 0)
+    {
+      RCLCPP_ERROR(logger_, "Failed to get DRPAI start address");
+      return false;
+    }
+    RCLCPP_INFO(logger_, "DRPAI preprocess start address: 0x%lX", start_addr);
+
+    if (pre_runtime_->Load(preprocess_path.string(), start_addr) != 0)
     {
       RCLCPP_ERROR(logger_, "Failed to load preprocess");
       return false;
@@ -401,12 +429,14 @@ public:
       return false;
     }
 
-    uint64_t start_addr = drpai_.get_start_addr();
+    uint64_t model_size = inspect_model_memory_size(model_path);
+    uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
     if (start_addr == 0)
     {
       RCLCPP_ERROR(logger_, "Failed to get DRPAI start address");
       return false;
     }
+    RCLCPP_INFO(logger_, "DRPAI inference start address: 0x%lX", start_addr);
 
     if (!drp_runtime_->LoadModel(model_path, start_addr))
     {
@@ -453,6 +483,53 @@ public:
 
     RCLCPP_INFO(logger_, "Model loaded successfully from: %s", model_path.c_str());
     return true;
+  }
+
+  uint64_t inspect_model_memory_size(const std::string& model_path)
+  {
+    std::string addr_map_path = model_path + "/addr_map.txt";
+    std::ifstream addr_map_file(addr_map_path);
+
+    if (!addr_map_file.is_open())
+    {
+      RCLCPP_WARN(logger_, "Could not open addr_map.txt file: %s", addr_map_path.c_str());
+      uint64_t default_size = 0x2000000;
+      RCLCPP_WARN(logger_, "Using default memory size: 0x%lx", default_size);
+      return default_size;
+    }
+
+    std::string line;
+    std::string last_line;
+
+    // Read the entire file to get the last line
+    while (std::getline(addr_map_file, line))
+    {
+      if (!line.empty())
+      {
+        last_line = line;
+      }
+    }
+
+    // Parse the last line to get address and size
+    std::istringstream iss(last_line);
+    std::string section_name;
+    uint64_t address = 0;
+    uint64_t size = 0;
+
+    iss >> section_name >> std::hex >> address >> size;
+
+    RCLCPP_DEBUG(logger_, "Last section: %s, address: 0x%lx, size: 0x%lx", section_name.c_str(), address, size);
+
+    // Calculate total memory size
+    uint64_t total_size = address + size;
+
+    // Align with 0x1000000 (16MB)
+    const uint64_t alignment = 0x1000000;
+    uint64_t aligned_size = ((total_size + alignment - 1) / alignment) * alignment;
+
+    RCLCPP_INFO(logger_, "Model memory size: 0x%lx (aligned: 0x%lx)", total_size, aligned_size);
+
+    return aligned_size;
   }
 
   float convert_float16_to_float32(uint16_t a)
