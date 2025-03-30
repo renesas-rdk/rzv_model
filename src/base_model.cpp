@@ -1092,6 +1092,7 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
   if (safe_roi.area() <= 0)
   {
     RCLCPP_WARN(get_logger(), "Invalid ROI, using full image instead");
+    safe_roi = cv::Rect(0, 0, input.original_image.cols, input.original_image.rows);
   }
 
   // Store original image size and ROI
@@ -1453,6 +1454,152 @@ cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f& point)
   mapped_point.y += params.roi.y;
 
   return mapped_point;
+}
+
+std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi_to_aspect_ratio(const cv::Mat& im,
+                                                                                        const cv::Rect& roi,
+                                                                                        float target_aspect_ratio)
+{
+  // Check if input is valid
+  if (im.empty() || roi.width <= 0 || roi.height <= 0 || target_aspect_ratio <= 0)
+  {
+    RCLCPP_ERROR(get_logger(), "Invalid input parameters for ROI aspect ratio adjustment");
+    return std::make_tuple(cv::Mat(), 1.0f, cv::Rect(0, 0, 0, 0), 1.0f, false);
+  }
+
+  cv::Mat working_image = im;
+  float original_image_scale = 1.0f;
+
+  // If original image is larger than 1920x1920, resize it
+  const int MAX_SIZE = 1920;
+  cv::Rect scaled_roi = roi;
+
+  if (im.cols > MAX_SIZE || im.rows > MAX_SIZE)
+  {
+    float resize_scale = std::min(static_cast<float>(MAX_SIZE) / static_cast<float>(im.cols),
+                                  static_cast<float>(MAX_SIZE) / static_cast<float>(im.rows));
+
+    int new_width = static_cast<int>(std::round(im.cols * resize_scale));
+    int new_height = static_cast<int>(std::round(im.rows * resize_scale));
+
+    cv::resize(im, working_image, cv::Size(new_width, new_height), 0, 0, cv::INTER_LINEAR);
+
+    // Adjust ROI according to the scale
+    scaled_roi.x = static_cast<int>(roi.x * resize_scale);
+    scaled_roi.y = static_cast<int>(roi.y * resize_scale);
+    scaled_roi.width = static_cast<int>(roi.width * resize_scale);
+    scaled_roi.height = static_cast<int>(roi.height * resize_scale);
+
+    original_image_scale = resize_scale;
+    RCLCPP_DEBUG(get_logger(), "Resized original image from %dx%d to %dx%d with scale %.3f", im.cols, im.rows,
+                 working_image.cols, working_image.rows, original_image_scale);
+  }
+
+  // Calculate the current aspect ratio (width/height) of the ROI
+  float current_aspect_ratio = static_cast<float>(scaled_roi.width) / scaled_roi.height;
+  float roi_adjustment_scale = 1.0f;
+
+  // Determine if we need to adjust width or height
+  cv::Rect adjusted_roi = scaled_roi;
+
+  if (std::abs(current_aspect_ratio - target_aspect_ratio) > 0.01f)  // Allow small tolerance
+  {
+    if (current_aspect_ratio > target_aspect_ratio)
+    {
+      // Current ROI is too wide, need to reduce width
+      int new_width = static_cast<int>(std::round(scaled_roi.height * target_aspect_ratio));
+      int width_diff = scaled_roi.width - new_width;
+
+      adjusted_roi.x += width_diff / 2;  // Center the adjusted ROI
+      adjusted_roi.width = new_width;
+      roi_adjustment_scale = static_cast<float>(new_width) / scaled_roi.width;
+    }
+    else
+    {
+      // Current ROI is too tall, need to reduce height
+      int new_height = static_cast<int>(std::round(scaled_roi.width / target_aspect_ratio));
+      int height_diff = scaled_roi.height - new_height;
+
+      adjusted_roi.y += height_diff / 2;  // Center the adjusted ROI
+      adjusted_roi.height = new_height;
+      roi_adjustment_scale = static_cast<float>(new_height) / scaled_roi.height;
+    }
+
+    RCLCPP_DEBUG(get_logger(), "Adjusted ROI from %dx%d (AR: %.3f) to %dx%d (AR: %.3f)", scaled_roi.width,
+                 scaled_roi.height, current_aspect_ratio, adjusted_roi.width, adjusted_roi.height,
+                 static_cast<float>(adjusted_roi.width) / adjusted_roi.height);
+  }
+
+  // Check if the adjusted ROI is outside the image bounds and calculate padding requirements
+  bool needs_padding = false;
+  cv::Rect padding_rect(0, 0, 0, 0);
+
+  // Calculate how much the ROI extends beyond each image boundary
+  if (adjusted_roi.x < 0)
+  {
+    padding_rect.x = -adjusted_roi.x;
+    needs_padding = true;
+  }
+
+  if (adjusted_roi.y < 0)
+  {
+    padding_rect.y = -adjusted_roi.y;
+    needs_padding = true;
+  }
+
+  if (adjusted_roi.x + adjusted_roi.width > working_image.cols)
+  {
+    padding_rect.width = (adjusted_roi.x + adjusted_roi.width) - working_image.cols;
+    needs_padding = true;
+  }
+
+  if (adjusted_roi.y + adjusted_roi.height > working_image.rows)
+  {
+    padding_rect.height = (adjusted_roi.y + adjusted_roi.height) - working_image.rows;
+    needs_padding = true;
+  }
+
+  // Extract and pad if needed
+  cv::Mat result;
+  if (needs_padding)
+  {
+    RCLCPP_DEBUG(get_logger(), "ROI requires padding: left=%d, top=%d, right=%d, bottom=%d", padding_rect.x,
+                 padding_rect.y, padding_rect.width, padding_rect.height);
+
+    // Create extraction ROI - the valid portion within the image
+    cv::Rect extraction_roi = adjusted_roi;
+
+    // Clip extraction ROI to image boundaries
+    if (extraction_roi.x < 0)
+      extraction_roi.x = 0;
+    if (extraction_roi.y < 0)
+      extraction_roi.y = 0;
+    if (extraction_roi.x + extraction_roi.width > working_image.cols)
+      extraction_roi.width = working_image.cols - extraction_roi.x;
+    if (extraction_roi.y + extraction_roi.height > working_image.rows)
+      extraction_roi.height = working_image.rows - extraction_roi.y;
+
+    // Extract the available part of the ROI
+    cv::Mat roi_content = working_image(extraction_roi).clone();
+
+    // Create result image with padding to match the original requested ROI size
+    result = cv::Mat(adjusted_roi.height, adjusted_roi.width, working_image.type());
+
+    // Calculate position to place the extracted content in the padded result
+    int content_x = padding_rect.x;
+    int content_y = padding_rect.y;
+
+    // Copy the available ROI content into the padded image
+    cv::Mat roi_in_result(result, cv::Rect(content_x, content_y, extraction_roi.width, extraction_roi.height));
+    roi_content.copyTo(roi_in_result);
+  }
+  else
+  {
+    // No padding needed, return the working image instead
+    result = working_image;
+  }
+
+  return std::make_tuple(result, original_image_scale, adjusted_roi, roi_adjustment_scale, needs_padding);
 }
 
 }  // namespace rzv_model
