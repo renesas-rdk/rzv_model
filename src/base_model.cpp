@@ -213,6 +213,7 @@ public:
   ModelShapeInfo shape_info_;
   int64_t preprocess_input_width_ = 0;
   int64_t preprocess_input_height_ = 0;
+  uint32_t preprocess_drp_param_addr_ = 0;
 
   // Structure to record transformation parameters for coordinate recovery
   struct TransformationParams
@@ -327,7 +328,51 @@ public:
 
     drpai_preprocess_loaded_ = true;
 
+    preprocess_drp_param_addr_ = inspect_drp_param_offset(preprocess_path.string()) + start_addr;
+    RCLCPP_INFO(logger_, "Preprocess drp_param offset: 0x%X", preprocess_drp_param_addr_);
+
     return inspect_preprocess_params(preprocess_path.string());
+  }
+
+  uint32_t inspect_drp_param_offset(const std::string& preprocess_path)
+  {
+    std::string addr_map_path = preprocess_path + "/addr_map.txt";
+    std::ifstream addr_map_file(addr_map_path);
+
+    if (!addr_map_file.is_open())
+    {
+      RCLCPP_WARN(logger_, "Could not open addr_map.txt file: %s", addr_map_path.c_str());
+      return 0;
+    }
+
+    std::string line;
+    uint32_t drp_param_addr = 0;
+
+    // Read through the file line by line
+    while (std::getline(addr_map_file, line))
+    {
+      std::istringstream iss(line);
+      std::string section_name;
+      uint32_t addr = 0;
+      uint32_t size = 0;
+
+      // Parse the line format: "section_name addr size"
+      iss >> section_name >> std::hex >> addr >> size;
+
+      // Check if this is the drp_param section
+      if (section_name == "drp_param")
+      {
+        drp_param_addr = addr;
+        break;
+      }
+    }
+
+    if (drp_param_addr == 0)
+    {
+      RCLCPP_WARN(logger_, "drp_param section not found in addr_map.txt");
+    }
+
+    return drp_param_addr;
   }
 
   bool inspect_preprocess_params(const std::string& preprocess_path)
@@ -407,7 +452,7 @@ public:
     {
       preprocess_input_width_ = input_width;
       preprocess_input_height_ = input_height;
-      RCLCPP_INFO(logger_, "Preprocess expects input dimensions: %ldx%ld", preprocess_input_width_,
+      RCLCPP_INFO(logger_, "Preprocess expects max input dimensions: %ldx%ld", preprocess_input_width_,
                   preprocess_input_height_);
       return true;
     }
