@@ -126,6 +126,26 @@ public:
       return return_addr;
     }
 
+    bool write(uint64_t start_addr, const void* data, uint32_t size)
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (fd_ < 0)
+        return false;
+
+      drpai_data_t drpai_data;
+      drpai_data.address = start_addr;
+      drpai_data.size = size;
+      if (ioctl(fd_, DRPAI_ASSIGN, &drpai_data) == -1)
+        return false;
+
+      if (::write(fd_, data, size) == -1)
+      {
+        return false;
+      }
+
+      return true;
+    }
+
     bool initialize()
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -213,7 +233,7 @@ public:
   ModelShapeInfo shape_info_;
   uint32_t preprocess_input_width_ = 0;
   uint32_t preprocess_input_height_ = 0;
-  uint32_t preprocess_drp_param_addr_ = 0;
+  uint64_t preprocess_drp_param_addr_ = 0;
 
   // Structure to record transformation parameters for coordinate recovery
   struct TransformationParams
@@ -221,6 +241,10 @@ public:
     // Original image properties
     cv::Size original_size;
     cv::Rect roi;
+
+    // Preprocessed image properties
+    cv::Size preprocessed_size;
+    cv::Rect preprocessed_roi;
 
     // Letterbox parameters from original to preprocessed
     float letterbox_scale;
@@ -329,9 +353,65 @@ public:
     drpai_preprocess_loaded_ = true;
 
     preprocess_drp_param_addr_ = inspect_drp_param_offset(preprocess_path.string()) + start_addr;
-    RCLCPP_INFO(logger_, "Preprocess drp_param offset: 0x%X", preprocess_drp_param_addr_);
+    RCLCPP_INFO(logger_, "Preprocess drp_param offset: 0x%lX", preprocess_drp_param_addr_);
 
     return inspect_preprocess_params(preprocess_path.string());
+  }
+
+  void update_preprocess_drp_param()
+  {
+    if (!drpai_preprocess_loaded_ || preprocess_drp_param_addr_ == 0)
+    {
+      RCLCPP_DEBUG(logger_, "Preprocess not loaded or parameters address not available");
+      return;
+    }
+
+    // Simple helper function to update a operator parameter
+    auto update_param = [this](uint32_t operator_offset, uint32_t param_offset, uint32_t value, size_t size,
+                               const char* op_name, const char* param_name) -> bool {
+      uint64_t addr = preprocess_drp_param_addr_ + operator_offset + param_offset;
+      bool success = false;
+      if (size == 2)
+      {
+        uint16_t val16 = static_cast<uint16_t>(value);
+        success = Drpai::get_instance().write(addr, &val16, size);
+      }
+      else if (size == 4)
+      {
+        success = Drpai::get_instance().write(addr, &value, size);
+      }
+      if (!success)
+      {
+        RCLCPP_ERROR(logger_, "Failed to update %s.%s at address 0x%lX", op_name, param_name, addr);
+      }
+      return success;
+    };
+
+    uint32_t width = transform_params_.preprocessed_size.width;
+    uint32_t height = transform_params_.preprocessed_size.height;
+    uint32_t crop_width = transform_params_.preprocessed_roi.width;
+    uint32_t crop_height = transform_params_.preprocessed_roi.height;
+    uint32_t crop_x = transform_params_.preprocessed_roi.x;
+    uint32_t crop_y = transform_params_.preprocessed_roi.y;
+
+    // Update the input dimensions for relevant operators
+    // conv_yuv2rgb operator
+    update_param(0, 8, width, 2, "conv_yuv2rgb", "IMG_IWIDHT");
+    update_param(0, 10, height, 2, "conv_yuv2rgb", "IMG_IHEIGHT");
+    update_param(0, 16, width, 2, "conv_yuv2rgb", "IMG_OWIDTH");
+    update_param(0, 18, height, 2, "conv_yuv2rgb", "IMG_OHEIGHT");
+
+    // crop operator
+    update_param(56, 8, width, 2, "crop", "IMG_IWIDHT");
+    update_param(56, 10, height, 2, "crop", "IMG_IHEIGHT");
+    update_param(56, 16, crop_width, 2, "crop", "IMG_OWIDTH");
+    update_param(56, 18, crop_height, 2, "crop", "IMG_OHEIGHT");
+    update_param(56, 48, crop_x, 2, "crop", "CROP_POS_X");
+    update_param(56, 50, crop_y, 2, "crop", "CROP_POS_Y");
+
+    // resize_hwc operator
+    update_param(112, 8, crop_width, 2, "resize_hwc", "IMG_IWIDHT");
+    update_param(112, 10, crop_height, 2, "resize_hwc", "IMG_IHEIGHT");
   }
 
   uint32_t inspect_drp_param_offset(const std::string& preprocess_path)
