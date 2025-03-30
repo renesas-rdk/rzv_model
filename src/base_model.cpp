@@ -211,8 +211,8 @@ public:
   bool drpai_preprocess_loaded_ = false;
   bool drpai_model_loaded_ = false;
   ModelShapeInfo shape_info_;
-  int64_t preprocess_input_width_ = 0;
-  int64_t preprocess_input_height_ = 0;
+  uint32_t preprocess_input_width_ = 0;
+  uint32_t preprocess_input_height_ = 0;
   uint32_t preprocess_drp_param_addr_ = 0;
 
   // Structure to record transformation parameters for coordinate recovery
@@ -452,7 +452,7 @@ public:
     {
       preprocess_input_width_ = input_width;
       preprocess_input_height_ = input_height;
-      RCLCPP_INFO(logger_, "Preprocess expects max input dimensions: %ldx%ld", preprocess_input_width_,
+      RCLCPP_INFO(logger_, "Preprocess expects max input dimensions: %dx%d", preprocess_input_width_,
                   preprocess_input_height_);
       return true;
     }
@@ -1120,8 +1120,8 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
   if (pimpl_->drpai_preprocess_loaded_)
   {
     // Letterbox the image if it doesn't match the expected dimensions
-    if (input.original_image.cols != pimpl_->preprocess_input_width_ ||
-        input.original_image.rows != pimpl_->preprocess_input_height_)
+    if (static_cast<uint32_t>(input.original_image.cols) != pimpl_->preprocess_input_width_ ||
+        static_cast<uint32_t>(input.original_image.rows) != pimpl_->preprocess_input_height_)
     {
       RCLCPP_DEBUG(get_logger(), "Input image dimensions do not match preprocess expectations, letterboxing");
       auto [letterboxed, scale, padding] =
