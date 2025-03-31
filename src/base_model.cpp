@@ -126,22 +126,38 @@ public:
       return return_addr;
     }
 
-    bool write(uint64_t start_addr, const void* data, uint32_t size)
+    bool read_block(uint64_t start_64byte_algined_addr, void* data, uint32_t size)
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (fd_ < 0)
         return false;
 
       drpai_data_t drpai_data;
-      drpai_data.address = start_addr;
+      drpai_data.address = start_64byte_algined_addr;
+      drpai_data.size = size;
+      if (ioctl(fd_, DRPAI_ASSIGN, &drpai_data) == -1)
+        return false;
+
+      if (::read(fd_, data, size) == -1)
+        return false;
+
+      return true;
+    }
+
+    bool write_block(uint64_t start_64byte_algined_addr, const void* data, uint32_t size)
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (fd_ < 0)
+        return false;
+
+      drpai_data_t drpai_data;
+      drpai_data.address = start_64byte_algined_addr;
       drpai_data.size = size;
       if (ioctl(fd_, DRPAI_ASSIGN, &drpai_data) == -1)
         return false;
 
       if (::write(fd_, data, size) == -1)
-      {
         return false;
-      }
 
       return true;
     }
@@ -240,30 +256,28 @@ public:
   {
     // Original image properties
     cv::Size original_size;
-    cv::Rect roi;
+    cv::Rect original_roi;
+    float original_scale;
 
     // Preprocessed image properties
-    cv::Size preprocessed_size;
     cv::Rect preprocessed_roi;
+    float preprocessed_roi_scale;
+    cv::Rect preprocessed_roi_padding;
 
-    // Letterbox parameters from original to preprocessed
-    float letterbox_scale;
-    cv::Rect letterbox_padding;  // [left, top, right, bottom]
-
-    // Any additional transformations from preprocessing to inference
-    float inference_scale;
-    cv::Rect inference_padding;
-
-    // valid flag
-    bool processed = false;
+    bool sw_crop;
+    bool processed;
+    bool sw_preprocess;
 
     TransformationParams()
       : original_size(0, 0)
-      , roi(0, 0, 0, 0)
-      , letterbox_scale(1.0f)
-      , letterbox_padding(0, 0, 0, 0)
-      , inference_scale(1.0f)
-      , inference_padding(0, 0, 0, 0)
+      , original_roi(0, 0, 0, 0)
+      , original_scale(1.0f)
+      , preprocessed_roi(0, 0, 0, 0)
+      , preprocessed_roi_scale(1.0f)
+      , preprocessed_roi_padding(0, 0, 0, 0)
+      , sw_crop(false)
+      , processed(false)
+      , sw_preprocess(false)
     {
     }
   };
@@ -366,33 +380,78 @@ public:
       return;
     }
 
-    // Simple helper function to update a operator parameter
-    auto update_param = [this](uint32_t operator_offset, uint32_t param_offset, uint32_t value, size_t size,
-                               const char* op_name, const char* param_name) -> bool {
-      uint64_t addr = preprocess_drp_param_addr_ + operator_offset + param_offset;
-      bool success = false;
+    // DRPAI parameter address aligned to 64 bytes
+    uint8_t para_data[128];
+    if (!Drpai::get_instance().read_block(preprocess_drp_param_addr_, para_data, sizeof(para_data)))
+    {
+      RCLCPP_ERROR(logger_, "Failed to read preprocess parameters");
+      return;
+    }
+
+#if 1
+    // Print the parameters for debugging
+    RCLCPP_DEBUG(logger_, "Preprocess parameters:");
+    std::ostringstream param_str;
+    for (size_t i = 0; i < sizeof(para_data); i++)
+    {
+      if (i % 16 == 0)
+        param_str << "\n";
+      param_str << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(para_data[i]) << " ";
+    }
+    RCLCPP_DEBUG(logger_, "%s", param_str.str().c_str());
+#endif
+
+    // Determine input dimensions and crop parameters based on transformation mode
+    uint32_t width, height, crop_width, crop_height, crop_x, crop_y;
+
+    if (transform_params_.sw_crop)
+    {
+      // Feed software cropped image and bypass hardware crop
+      width = transform_params_.preprocessed_roi.width;
+      height = transform_params_.preprocessed_roi.height;
+      crop_width = width;
+      crop_height = height;
+      crop_x = 0;
+      crop_y = 0;
+    }
+    else
+    {
+      // Feed original image and use hardware crop
+      width = static_cast<uint32_t>(transform_params_.original_size.width * transform_params_.original_scale);
+      height = static_cast<uint32_t>(transform_params_.original_size.height * transform_params_.original_scale);
+      crop_width = transform_params_.preprocessed_roi.width;
+      crop_height = transform_params_.preprocessed_roi.height;
+      crop_x = transform_params_.preprocessed_roi.x;
+      crop_y = transform_params_.preprocessed_roi.y;
+    }
+
+    RCLCPP_DEBUG(logger_, "Preprocess input dimensions: %dx%d", width, height);
+    RCLCPP_DEBUG(logger_, "Preprocess crop dimensions: %dx%d", crop_width, crop_height);
+    RCLCPP_DEBUG(logger_, "Preprocess crop position: (%d, %d)", crop_x, crop_y);
+
+    // Helper function to update operator parameters
+    auto update_param = [&para_data, this](uint32_t operator_offset, uint32_t param_offset, uint32_t value, size_t size,
+                                           const char* op_name, const char* param_name) {
+      uint32_t addr = operator_offset + param_offset;
+      if (addr + size > sizeof(para_data))  // More precise bounds check
+      {
+        RCLCPP_ERROR(logger_, "Parameter address out of bounds: %s:%s at offset %u", op_name, param_name, addr);
+        return;
+      }
+
       if (size == 2)
       {
-        uint16_t val16 = static_cast<uint16_t>(value);
-        success = Drpai::get_instance().write(addr, &val16, size);
+        *reinterpret_cast<uint16_t*>(para_data + addr) = static_cast<uint16_t>(value);
       }
       else if (size == 4)
       {
-        success = Drpai::get_instance().write(addr, &value, size);
+        *reinterpret_cast<uint32_t*>(para_data + addr) = value;
       }
-      if (!success)
+      else
       {
-        RCLCPP_ERROR(logger_, "Failed to update %s.%s at address 0x%lX", op_name, param_name, addr);
+        RCLCPP_ERROR(logger_, "Unsupported parameter size: %zu for %s:%s", size, op_name, param_name);
       }
-      return success;
     };
-
-    uint32_t width = transform_params_.preprocessed_size.width;
-    uint32_t height = transform_params_.preprocessed_size.height;
-    uint32_t crop_width = transform_params_.preprocessed_roi.width;
-    uint32_t crop_height = transform_params_.preprocessed_roi.height;
-    uint32_t crop_x = transform_params_.preprocessed_roi.x;
-    uint32_t crop_y = transform_params_.preprocessed_roi.y;
 
     // Update the input dimensions for relevant operators
     // conv_yuv2rgb operator
@@ -412,6 +471,42 @@ public:
     // resize_hwc operator
     update_param(112, 8, crop_width, 2, "resize_hwc", "IMG_IWIDHT");
     update_param(112, 10, crop_height, 2, "resize_hwc", "IMG_IHEIGHT");
+
+    // Write the updated parameters back to DRPAI
+    if (!Drpai::get_instance().write_block(preprocess_drp_param_addr_, para_data, sizeof(para_data)))
+    {
+      RCLCPP_ERROR(logger_, "Failed to write preprocess parameters");
+    }
+
+#if 1
+    // Print the updated parameters for debugging
+    RCLCPP_DEBUG(logger_, "Updated preprocess parameters:");
+    std::ostringstream wr_param_str;
+    for (size_t i = 0; i < sizeof(para_data); i++)
+    {
+      if (i % 16 == 0)
+        wr_param_str << "\n";
+      wr_param_str << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(para_data[i]) << " ";
+    }
+    RCLCPP_DEBUG(logger_, "%s", wr_param_str.str().c_str());
+
+    // Read back the parameters to verify
+    uint8_t read_back_data[128];
+    if (!Drpai::get_instance().read_block(preprocess_drp_param_addr_, read_back_data, sizeof(read_back_data)))
+    {
+      RCLCPP_ERROR(logger_, "Failed to read back preprocess parameters");
+      return;
+    }
+    RCLCPP_DEBUG(logger_, "Read back preprocess parameters:");
+    std::ostringstream rb_param_str;
+    for (size_t i = 0; i < sizeof(read_back_data); i++)
+    {
+      if (i % 16 == 0)
+        rb_param_str << "\n";
+      rb_param_str << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(read_back_data[i]) << " ";
+    }
+    RCLCPP_DEBUG(logger_, "%s", rb_param_str.str().c_str());
+#endif
   }
 
   uint32_t inspect_drp_param_offset(const std::string& preprocess_path)
@@ -1087,32 +1182,38 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
     return nullptr;
   }
 
+  // Validate input
+  if (input.original_image.empty())
+  {
+    RCLCPP_ERROR(get_logger(), "Empty input image");
+    return nullptr;
+  }
+
   // Validate ROI bounds
   cv::Rect safe_roi = input.roi & cv::Rect(0, 0, input.original_image.cols, input.original_image.rows);
   if (safe_roi.area() <= 0)
   {
-    RCLCPP_WARN(get_logger(), "Invalid ROI, using full image instead");
-    safe_roi = cv::Rect(0, 0, input.original_image.cols, input.original_image.rows);
+    RCLCPP_ERROR(get_logger(), "Invalid ROI: [x=%d, y=%d, width=%d, height=%d]", input.roi.x, input.roi.y,
+                 input.roi.width, input.roi.height);
+    return nullptr;
   }
-
-  // Store original image size and ROI
-  pimpl_->transform_params_ = Impl::TransformationParams();
-  pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
-  pimpl_->transform_params_.roi = safe_roi;
 
   cv::Mat processed = this->preprocess(input);
 
   // Re-calculate the transformation in case of software preprocessing
   if (!pimpl_->transform_params_.processed)
   {
+    pimpl_->transform_params_ = Impl::TransformationParams();
     pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
-    pimpl_->transform_params_.roi = safe_roi;
+    pimpl_->transform_params_.original_roi = input.roi;
+    cv::Mat roi_img = input.original_image(input.roi);
     auto [letterboxed, scale, padding] =
-        letterbox(input.original_image, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
+        letterbox(roi_img, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
                   cv::Scalar(0, 0, 0), true, false);
-    pimpl_->transform_params_.inference_scale = scale;
-    pimpl_->transform_params_.inference_padding = padding;
+    pimpl_->transform_params_.preprocessed_roi_scale = scale;
+    pimpl_->transform_params_.preprocessed_roi_padding = padding;
     pimpl_->transform_params_.processed = true;
+    pimpl_->transform_params_.sw_preprocess = true;
     RCLCPP_DEBUG(get_logger(), "Re-calculated transformation parameters for software preprocessing");
   }
 
@@ -1120,22 +1221,21 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
   RCLCPP_DEBUG(get_logger(), "Transformation parameters:");
   RCLCPP_DEBUG(get_logger(), "Original size: %dx%d", pimpl_->transform_params_.original_size.width,
                pimpl_->transform_params_.original_size.height);
-  RCLCPP_DEBUG(get_logger(), "ROI: %d,%d %dx%d", pimpl_->transform_params_.roi.x, pimpl_->transform_params_.roi.y,
-               pimpl_->transform_params_.roi.width, pimpl_->transform_params_.roi.height);
-  RCLCPP_DEBUG(get_logger(), "Letterbox scale: %.2f", pimpl_->transform_params_.letterbox_scale);
-  RCLCPP_DEBUG(get_logger(), "Letterbox padding: %d,%d %d,%d", pimpl_->transform_params_.letterbox_padding.x,
-               pimpl_->transform_params_.letterbox_padding.y, pimpl_->transform_params_.letterbox_padding.width,
-               pimpl_->transform_params_.letterbox_padding.height);
-  RCLCPP_DEBUG(get_logger(), "Inference scale: %.2f", pimpl_->transform_params_.inference_scale);
-  RCLCPP_DEBUG(get_logger(), "Inference padding: %d,%d %d,%d", pimpl_->transform_params_.inference_padding.x,
-               pimpl_->transform_params_.inference_padding.y, pimpl_->transform_params_.inference_padding.width,
-               pimpl_->transform_params_.inference_padding.height);
+  RCLCPP_DEBUG(get_logger(), "Original ROI: %dx%d", pimpl_->transform_params_.original_roi.width,
+               pimpl_->transform_params_.original_roi.height);
+  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI: %dx%d", pimpl_->transform_params_.preprocessed_roi.width,
+               pimpl_->transform_params_.preprocessed_roi.height);
+  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI scale: %f", pimpl_->transform_params_.preprocessed_roi_scale);
+  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI padding: %dx%d", pimpl_->transform_params_.preprocessed_roi_padding.x,
+               pimpl_->transform_params_.preprocessed_roi_padding.y);
+  RCLCPP_DEBUG(get_logger(), "Software crop: %s", pimpl_->transform_params_.sw_crop ? "true" : "false");
+  RCLCPP_DEBUG(get_logger(), "Software preprocessing: %s", pimpl_->transform_params_.sw_preprocess ? "true" : "false");
 
   // Output first 256 input tensor values
   RCLCPP_DEBUG(get_logger(), "Input tensor values: %s",
                [&processed]() {
                  std::string values = "";
-                 const int max_values = 256;
+                 const int max_values = 64;
                  const float* tensor_data = processed.ptr<float>();
                  // Cast both to the same type (size_t) for std::min
                  for (size_t i = 0; i < std::min(static_cast<size_t>(max_values), processed.total()); i++)
@@ -1156,7 +1256,7 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
     RCLCPP_DEBUG(get_logger(), "Output tensor %zu values: %s", i,
                  [&output_tensors, i]() {
                    std::string values = "";
-                   const int max_values = 256;
+                   const int max_values = 64;
                    const float* tensor_data = output_tensors[i].ptr<float>();
                    // Cast both to the same type (size_t) for std::min
                    for (size_t j = 0; j < std::min(static_cast<size_t>(max_values), output_tensors[i].total()); j++)
@@ -1191,44 +1291,21 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
 {
   cv::Mat preprocessed;
 
-  // Validate input
-  if (input.original_image.empty())
-  {
-    RCLCPP_ERROR(get_logger(), "Empty input image for preprocessing");
-    return cv::Mat();
-  }
-
   if (pimpl_->drpai_preprocess_loaded_)
   {
-    // Letterbox the image if it doesn't match the expected dimensions
-    if (static_cast<uint32_t>(input.original_image.cols) != pimpl_->preprocess_input_width_ ||
-        static_cast<uint32_t>(input.original_image.rows) != pimpl_->preprocess_input_height_)
-    {
-      RCLCPP_DEBUG(get_logger(), "Input image dimensions do not match preprocess expectations, letterboxing");
-      auto [letterboxed, scale, padding] =
-          letterbox(input.original_image, cv::Size(pimpl_->preprocess_input_width_, pimpl_->preprocess_input_height_),
-                    cv::Scalar(0, 0, 0), false, true);
+    // Adjust the input image to match the expected dimensions
+    auto [preprocessed, original_img_scale, adjusted_roi, roi_scale, sw_crop] =
+        adjust_roi(input.original_image, input.roi,
+                   static_cast<float>(pimpl_->shape_info_.input_width()) / pimpl_->shape_info_.input_height());
 
-      // Store letterbox parameters
-      pimpl_->transform_params_.letterbox_scale = scale;
-      pimpl_->transform_params_.letterbox_padding = padding;
-
-      preprocessed = letterboxed;
-      RCLCPP_DEBUG(get_logger(), "Letterboxed image to %dx%d with scale %.2f", preprocessed.cols, preprocessed.rows,
-                   scale);
-    }
-    else
-    {
-      preprocessed = input.original_image;
-      pimpl_->transform_params_.letterbox_scale = 1.0f;
-    }
-
-    // Get inference scale and padding based on preprocessing and model input
-    auto [letterboxed, scale, padding] =
-        letterbox(preprocessed, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
-                  cv::Scalar(0, 0, 0), false, false);
-    pimpl_->transform_params_.inference_scale = scale;
-    pimpl_->transform_params_.inference_padding = padding;
+    // Store the transformation parameters
+    pimpl_->transform_params_ = Impl::TransformationParams();
+    pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
+    pimpl_->transform_params_.original_roi = input.roi;
+    pimpl_->transform_params_.original_scale = original_img_scale;
+    pimpl_->transform_params_.preprocessed_roi = adjusted_roi;
+    pimpl_->transform_params_.preprocessed_roi_scale = roi_scale;
+    pimpl_->transform_params_.sw_crop = sw_crop;
     pimpl_->transform_params_.processed = true;
 
     // Copy the input image for DRPAI preprocessing to DMA buffer
@@ -1236,7 +1313,8 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     memcpy(dma_buffer->memory, preprocessed.ptr(), preprocessed.total() * preprocessed.elemSize());
     pimpl_->flush_dma_buffer(dma_buffer);
 
-    // TODO: Adjust and Update ROI parameters to DRPAI preprocess
+    // Update ROI parameters to DRPAI preprocess
+    pimpl_->update_preprocess_drp_param();
 
     // Hardware-accelerated preprocessing using DRPAI
     void* output_data;
@@ -1247,7 +1325,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     {
       RCLCPP_WARN(get_logger(), "Hardware preprocessing failed, falling back to model-specific software preprocessing");
       preprocessed = software_preprocess(input);
-      pimpl_->transform_params_ = Impl::TransformationParams();
+      pimpl_->transform_params_.processed = false;
     }
     else
     {
@@ -1259,7 +1337,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     // Fallback to model-specific software preprocessing
     RCLCPP_DEBUG(get_logger(), "No hardware preprocessing available, using software preprocessing");
     preprocessed = software_preprocess(input);
-    pimpl_->transform_params_ = Impl::TransformationParams();
+    pimpl_->transform_params_.processed = false;
   }
 
   return preprocessed;
@@ -1433,32 +1511,40 @@ cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f& point)
 
   cv::Point2f mapped_point = point;
 
-  // Step 1: Remove padding applied during inference
-  mapped_point.x -= params.inference_padding.x;
-  mapped_point.y -= params.inference_padding.y;
+  if (params.sw_preprocess)
+  {
+    // Step 1: Remove padding applied during inference
+    mapped_point.x -= params.preprocessed_roi_padding.x;
+    mapped_point.y -= params.preprocessed_roi_padding.y;
 
-  // Step 2: Scale back from the inference scale
-  mapped_point.x /= params.inference_scale;
-  mapped_point.y /= params.inference_scale;
+    // Step 2: Scale back to preprocessed ROI image coordinates
+    mapped_point.x /= params.preprocessed_roi_scale;
+    mapped_point.y /= params.preprocessed_roi_scale;
 
-  // Step 3: Remove padding applied during letterboxing (if hardware preprocessing was used)
-  mapped_point.x -= params.letterbox_padding.x;
-  mapped_point.y -= params.letterbox_padding.y;
+    // Step 3: Map back to original image coordinates considering ROI
+    mapped_point.x += params.original_roi.x;
+    mapped_point.y += params.original_roi.y;
+  }
+  else
+  {
+    // Step 1: Scale back to preprocessed ROI image coordinates
+    mapped_point.x /= params.preprocessed_roi_scale;
+    mapped_point.y /= params.preprocessed_roi_scale;
 
-  // Step 4: Scale back from letterbox scale (if hardware preprocessing was used)
-  mapped_point.x /= params.letterbox_scale;
-  mapped_point.y /= params.letterbox_scale;
+    // Step 2: Map back to preprocessed image coordinates considering ROI
+    mapped_point.x += params.preprocessed_roi.x;
+    mapped_point.y += params.preprocessed_roi.y;
 
-  // Step 5: Map back to original image coordinates considering ROI
-  mapped_point.x += params.roi.x;
-  mapped_point.y += params.roi.y;
+    // Step 3: Scale back to original image coordinates
+    mapped_point.x /= params.original_scale;
+    mapped_point.y /= params.original_scale;
+  }
 
   return mapped_point;
 }
 
-std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi_to_aspect_ratio(const cv::Mat& im,
-                                                                                        const cv::Rect& roi,
-                                                                                        float target_aspect_ratio)
+std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi(const cv::Mat& im, const cv::Rect& roi,
+                                                                        float target_aspect_ratio)
 {
   // Check if input is valid
   if (im.empty() || roi.width <= 0 || roi.height <= 0 || target_aspect_ratio <= 0)
@@ -1506,23 +1592,25 @@ std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi_to_aspec
   {
     if (current_aspect_ratio > target_aspect_ratio)
     {
-      // Current ROI is too wide, need to reduce width
-      int new_width = static_cast<int>(std::round(scaled_roi.height * target_aspect_ratio));
-      int width_diff = scaled_roi.width - new_width;
+      // Current ROI is too wide, need to add height padding
+      int new_height = static_cast<int>(std::round(scaled_roi.width / target_aspect_ratio));
+      int height_diff = new_height - scaled_roi.height;
 
-      adjusted_roi.x += width_diff / 2;  // Center the adjusted ROI
-      adjusted_roi.width = new_width;
-      roi_adjustment_scale = static_cast<float>(new_width) / scaled_roi.width;
+      // Update ROI to maintain the same center point
+      adjusted_roi.y -= height_diff / 2;
+      adjusted_roi.height = new_height;
+      roi_adjustment_scale = static_cast<float>(scaled_roi.height) / new_height;
     }
     else
     {
-      // Current ROI is too tall, need to reduce height
-      int new_height = static_cast<int>(std::round(scaled_roi.width / target_aspect_ratio));
-      int height_diff = scaled_roi.height - new_height;
+      // Current ROI is too tall, need to add width padding
+      int new_width = static_cast<int>(std::round(scaled_roi.height * target_aspect_ratio));
+      int width_diff = new_width - scaled_roi.width;
 
-      adjusted_roi.y += height_diff / 2;  // Center the adjusted ROI
-      adjusted_roi.height = new_height;
-      roi_adjustment_scale = static_cast<float>(new_height) / scaled_roi.height;
+      // Update ROI to maintain the same center point
+      adjusted_roi.x -= width_diff / 2;
+      adjusted_roi.width = new_width;
+      roi_adjustment_scale = static_cast<float>(scaled_roi.width) / new_width;
     }
 
     RCLCPP_DEBUG(get_logger(), "Adjusted ROI from %dx%d (AR: %.3f) to %dx%d (AR: %.3f)", scaled_roi.width,
@@ -1531,37 +1619,37 @@ std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi_to_aspec
   }
 
   // Check if the adjusted ROI is outside the image bounds and calculate padding requirements
-  bool needs_padding = false;
+  bool sw_crop = false;
   cv::Rect padding_rect(0, 0, 0, 0);
 
   // Calculate how much the ROI extends beyond each image boundary
   if (adjusted_roi.x < 0)
   {
     padding_rect.x = -adjusted_roi.x;
-    needs_padding = true;
+    sw_crop = true;
   }
 
   if (adjusted_roi.y < 0)
   {
     padding_rect.y = -adjusted_roi.y;
-    needs_padding = true;
+    sw_crop = true;
   }
 
   if (adjusted_roi.x + adjusted_roi.width > working_image.cols)
   {
     padding_rect.width = (adjusted_roi.x + adjusted_roi.width) - working_image.cols;
-    needs_padding = true;
+    sw_crop = true;
   }
 
   if (adjusted_roi.y + adjusted_roi.height > working_image.rows)
   {
     padding_rect.height = (adjusted_roi.y + adjusted_roi.height) - working_image.rows;
-    needs_padding = true;
+    sw_crop = true;
   }
 
   // Extract and pad if needed
   cv::Mat result;
-  if (needs_padding)
+  if (sw_crop)
   {
     RCLCPP_DEBUG(get_logger(), "ROI requires padding: left=%d, top=%d, right=%d, bottom=%d", padding_rect.x,
                  padding_rect.y, padding_rect.width, padding_rect.height);
@@ -1599,7 +1687,7 @@ std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi_to_aspec
     result = working_image;
   }
 
-  return std::make_tuple(result, original_image_scale, adjusted_roi, roi_adjustment_scale, needs_padding);
+  return std::make_tuple(result, original_image_scale, adjusted_roi, roi_adjustment_scale, sw_crop);
 }
 
 }  // namespace rzv_model

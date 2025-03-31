@@ -68,8 +68,8 @@ protected:
   std::tuple<cv::Mat, float, cv::Rect> letterbox(const cv::Mat& im, const cv::Size& new_shape = cv::Size(640, 480),
                                                  const cv::Scalar& color = cv::Scalar(114, 114, 114),
                                                  bool center_align = true, bool do_resize = true);
-  std::tuple<cv::Mat, float, cv::Rect, float, bool> adjust_roi_to_aspect_ratio(const cv::Mat& im, const cv::Rect& roi,
-                                                                               float target_aspect_ratio);
+  std::tuple<cv::Mat, float, cv::Rect, float, bool> adjust_roi(const cv::Mat& im, const cv::Rect& roi,
+                                                               float target_aspect_ratio);
   bool is_preprocess_loaded() const;
   rclcpp::Logger& get_logger() const;
   cv::Point2f map_coordinates_to_original(const cv::Point2f& point);
