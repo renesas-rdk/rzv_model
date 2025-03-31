@@ -1198,7 +1198,13 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
     return nullptr;
   }
 
+  // preprocess the input image
   cv::Mat processed = this->preprocess(input);
+  if (processed.empty())
+  {
+    RCLCPP_ERROR(get_logger(), "Preprocessing failed, returning empty tensor");
+    return nullptr;
+  }
 
   // Re-calculate the transformation in case of software preprocessing
   if (!pimpl_->transform_params_.processed)
