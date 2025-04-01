@@ -450,19 +450,6 @@ public:
       return;
     }
 
-#if 1
-    // Print the parameters for debugging
-    RCLCPP_DEBUG(logger_, "Preprocess parameters:");
-    std::ostringstream param_str;
-    for (size_t i = 0; i < sizeof(para_data); i++)
-    {
-      if (i % 16 == 0)
-        param_str << "\n";
-      param_str << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(para_data[i]) << " ";
-    }
-    RCLCPP_DEBUG(logger_, "%s", param_str.str().c_str());
-#endif
-
     // Helper function to update operator parameters
     auto update_param = [&para_data, this](uint32_t operator_offset, uint32_t param_offset, uint32_t value, size_t size,
                                            const char* op_name, const char* param_name) {
@@ -511,36 +498,6 @@ public:
     {
       RCLCPP_ERROR(logger_, "Failed to write preprocess parameters");
     }
-
-#if 1
-    // Print the updated parameters for debugging
-    RCLCPP_DEBUG(logger_, "Updated preprocess parameters:");
-    std::ostringstream wr_param_str;
-    for (size_t i = 0; i < sizeof(para_data); i++)
-    {
-      if (i % 16 == 0)
-        wr_param_str << "\n";
-      wr_param_str << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(para_data[i]) << " ";
-    }
-    RCLCPP_DEBUG(logger_, "%s", wr_param_str.str().c_str());
-
-    // Read back the parameters to verify
-    uint8_t read_back_data[128];
-    if (!Drpai::get_instance().read_block(preprocess_drp_param_addr_, read_back_data, sizeof(read_back_data)))
-    {
-      RCLCPP_ERROR(logger_, "Failed to read back preprocess parameters");
-      return;
-    }
-    RCLCPP_DEBUG(logger_, "Read back preprocess parameters:");
-    std::ostringstream rb_param_str;
-    for (size_t i = 0; i < sizeof(read_back_data); i++)
-    {
-      if (i % 16 == 0)
-        rb_param_str << "\n";
-      rb_param_str << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(read_back_data[i]) << " ";
-    }
-    RCLCPP_DEBUG(logger_, "%s", rb_param_str.str().c_str());
-#endif
   }
 
   uint32_t inspect_drp_param_offset(const std::string& preprocess_path)
