@@ -68,6 +68,14 @@ public:
     {
       RCLCPP_ERROR(logger_, "Failed to allocate DMA buffer");
     }
+
+    // Initialize last parameter values
+    last_width_ = 0;
+    last_height_ = 0;
+    last_crop_width_ = 0;
+    last_crop_height_ = 0;
+    last_crop_x_ = 0;
+    last_crop_y_ = 0;
   }
   ~Impl()
   {
@@ -251,6 +259,14 @@ public:
   uint32_t preprocess_input_height_ = 0;
   uint64_t preprocess_drp_param_addr_ = 0;
 
+  // Cache for DRP parameters to avoid unnecessary updates
+  uint32_t last_width_ = 0;
+  uint32_t last_height_ = 0;
+  uint32_t last_crop_width_ = 0;
+  uint32_t last_crop_height_ = 0;
+  uint32_t last_crop_x_ = 0;
+  uint32_t last_crop_y_ = 0;
+
   // Structure to record transformation parameters for coordinate recovery
   struct TransformationParams
   {
@@ -405,12 +421,8 @@ public:
     }
 
     // Check if parameters match the last set values, skip update if identical
-    static uint32_t last_width = 0, last_height = 0;
-    static uint32_t last_crop_width = 0, last_crop_height = 0;
-    static uint32_t last_crop_x = 0, last_crop_y = 0;
-
-    bool params_changed = (width != last_width || height != last_height || crop_width != last_crop_width ||
-                           crop_height != last_crop_height || crop_x != last_crop_x || crop_y != last_crop_y);
+    bool params_changed = (width != last_width_ || height != last_height_ || crop_width != last_crop_width_ ||
+                           crop_height != last_crop_height_ || crop_x != last_crop_x_ || crop_y != last_crop_y_);
 
     if (!params_changed)
     {
@@ -419,12 +431,12 @@ public:
     }
 
     // Cache the current parameters for future comparison
-    last_width = width;
-    last_height = height;
-    last_crop_width = crop_width;
-    last_crop_height = crop_height;
-    last_crop_x = crop_x;
-    last_crop_y = crop_y;
+    last_width_ = width;
+    last_height_ = height;
+    last_crop_width_ = crop_width;
+    last_crop_height_ = crop_height;
+    last_crop_x_ = crop_x;
+    last_crop_y_ = crop_y;
 
     RCLCPP_DEBUG(logger_, "-------- Update preprocess DRP parameters --------");
     RCLCPP_DEBUG(logger_, "Preprocess input dimensions: %dx%d", width, height);
