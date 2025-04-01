@@ -13,7 +13,6 @@ public:
   int num_joints = 21;
   int output_height = 64;
   int output_width = 64;
-  float confidence_threshold = 0.3f;
 
   cv::Rect current_roi;
   float scale_factor;
@@ -32,19 +31,6 @@ std::string HRNetV2Model::get_default_model_path() const
   // Base implementation returns an empty string
   // Derived classes should override this to provide a default path
   return "";
-}
-
-void HRNetV2Model::set_confidence_threshold(float threshold)
-{
-  if (threshold >= 0.0f && threshold <= 1.0f)
-  {
-    pimpl_->confidence_threshold = threshold;
-    RCLCPP_INFO(get_logger(), "Set confidence threshold to %.2f", threshold);
-  }
-  else
-  {
-    RCLCPP_WARN(get_logger(), "Invalid confidence threshold: %.2f (must be between 0.0 and 1.0)", threshold);
-  }
 }
 
 void HRNetV2Model::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
@@ -180,7 +166,6 @@ std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat
     // Create keypoint with default invalid state
     KeyPoint& kp = result->keypoints[joint];
     kp.class_id = joint;
-    kp.is_valid = false;
     kp.confidence = 0.0f;
 
     // Extract single joint heatmap - the tensor is already properly reshaped by base_model
@@ -211,59 +196,41 @@ std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat
     cv::Point min_loc, max_loc;
     cv::minMaxLoc(heatmap, &min_val, &max_val, &min_loc, &max_loc);
 
-    // Only consider keypoints above the confidence threshold
-    if (max_val > pimpl_->confidence_threshold)
+    // Add sub-pixel refinement if point isn't at border
+    float refined_x = max_loc.x;
+    float refined_y = max_loc.y;
+    if (max_loc.x > 0 && max_loc.x < (heatmap_width - 1) && max_loc.y > 0 && max_loc.y < (heatmap_height - 1))
     {
-      // Add sub-pixel refinement if point isn't at border
-      float refined_x = max_loc.x;
-      float refined_y = max_loc.y;
-      if (max_loc.x > 0 && max_loc.x < (heatmap_width - 1) && max_loc.y > 0 && max_loc.y < (heatmap_height - 1))
-      {
-        // Compute sub-pixel location by analyzing neighboring pixel differences
-        float diff_x = heatmap.at<float>(max_loc.y, max_loc.x + 1) - heatmap.at<float>(max_loc.y, max_loc.x - 1);
-        float diff_y = heatmap.at<float>(max_loc.y + 1, max_loc.x) - heatmap.at<float>(max_loc.y - 1, max_loc.x);
+      // Compute sub-pixel location by analyzing neighboring pixel differences
+      float diff_x = heatmap.at<float>(max_loc.y, max_loc.x + 1) - heatmap.at<float>(max_loc.y, max_loc.x - 1);
+      float diff_y = heatmap.at<float>(max_loc.y + 1, max_loc.x) - heatmap.at<float>(max_loc.y - 1, max_loc.x);
 
-        refined_x += (diff_x > 0 ? 0.25f : -0.25f);
-        refined_y += (diff_y > 0 ? 0.25f : -0.25f);
-      }
-
-      // Scale point from heatmap dimensions to input dimensions
-      // Note: Scale factor of 4 is used because heatmap is typically 1/4 the size of the input
-      float x = refined_x * 4;
-      float y = refined_y * 4;
-
-      // Map coordinates back to original image space using the same function as YOLOX
-      cv::Point2f mapped_point = map_coordinates_to_original(cv::Point2f(x, y));
-
-      // Set the keypoint properties
-      kp.x = mapped_point.x;
-      kp.y = mapped_point.y;
-      kp.confidence = static_cast<float>(max_val);
-      kp.is_valid = true;
-
-      RCLCPP_DEBUG(get_logger(), "Detected keypoint %d at (%.1f, %.1f) with confidence %.2f", joint, kp.x, kp.y,
-                   kp.confidence);
-
-      lowest_score = std::min(lowest_score, kp.confidence);
+      refined_x += (diff_x > 0 ? 0.25f : -0.25f);
+      refined_y += (diff_y > 0 ? 0.25f : -0.25f);
     }
-    else
-    {
-      RCLCPP_DEBUG(get_logger(), "Keypoint %d below threshold (%.2f < %.2f)", joint, max_val,
-                   pimpl_->confidence_threshold);
-    }
+
+    // Scale point from heatmap dimensions to input dimensions
+    // Note: Scale factor of 4 is used because heatmap is typically 1/4 the size of the input
+    float x = refined_x * 4;
+    float y = refined_y * 4;
+
+    // Map coordinates back to original image space using the same function as YOLOX
+    cv::Point2f mapped_point = map_coordinates_to_original(cv::Point2f(x, y));
+
+    // Set the keypoint properties
+    kp.x = mapped_point.x;
+    kp.y = mapped_point.y;
+    kp.confidence = static_cast<float>(max_val);
+
+    RCLCPP_DEBUG(get_logger(), "Detected keypoint %d at (%.1f, %.1f) with confidence %.2f", joint, kp.x, kp.y,
+                 kp.confidence);
+
+    lowest_score = std::min(lowest_score, kp.confidence);
   }
 
-  // Only consider valid keypoints for overall score
-  if (std::any_of(result->keypoints.begin(), result->keypoints.end(), [](const KeyPoint& kp) { return kp.is_valid; }))
-  {
-    result->score = lowest_score;
-    RCLCPP_DEBUG(get_logger(), "Found valid keypoints with overall score: %.2f", result->score);
-  }
-  else
-  {
-    result->score = 0.0f;  // No valid keypoints found
-    RCLCPP_DEBUG(get_logger(), "No valid keypoints found above threshold");
-  }
+  // Set overall score based on confidence values
+  result->score = lowest_score;
+  RCLCPP_DEBUG(get_logger(), "Keypoints detected with overall score: %.2f", result->score);
 
   return result;
 }
