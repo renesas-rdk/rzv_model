@@ -1300,9 +1300,10 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
   if (pimpl_->drpai_preprocess_loaded_)
   {
     // Adjust the input image to match the expected dimensions
-    auto [preprocessed, original_img_scale, adjusted_roi, roi_scale, sw_crop] =
+    auto [adjusted_img, original_img_scale, adjusted_roi, roi_scale, sw_crop] =
         adjust_roi(input.original_image, input.roi,
                    static_cast<float>(pimpl_->shape_info_.input_width()) / pimpl_->shape_info_.input_height());
+    preprocessed = adjusted_img;
 
     // Store the transformation parameters
     pimpl_->transform_params_ = Impl::TransformationParams();
