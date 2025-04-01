@@ -1578,6 +1578,24 @@ cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f& point)
     mapped_point.y /= params.original_scale;
   }
 
+  // Ensure the coordinates are within the original image bounds
+  if (mapped_point.x < 0)
+  {
+    mapped_point.x = 0;
+  }
+  if (mapped_point.y < 0)
+  {
+    mapped_point.y = 0;
+  }
+  if (mapped_point.x >= params.original_size.width)
+  {
+    mapped_point.x = params.original_size.width - 1;
+  }
+  if (mapped_point.y >= params.original_size.height)
+  {
+    mapped_point.y = params.original_size.height - 1;
+  }
+
   return mapped_point;
 }
 
