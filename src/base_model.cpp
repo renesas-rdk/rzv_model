@@ -255,8 +255,6 @@ public:
   bool drpai_preprocess_loaded_ = false;
   bool drpai_model_loaded_ = false;
   ModelShapeInfo shape_info_;
-  uint32_t preprocess_input_width_ = 0;
-  uint32_t preprocess_input_height_ = 0;
   uint64_t preprocess_drp_param_addr_ = 0;
 
   // Cache for DRP parameters to avoid unnecessary updates
@@ -661,10 +659,7 @@ public:
     // Store the parameters in the implementation if found
     if (width_found && height_found)
     {
-      preprocess_input_width_ = input_width;
-      preprocess_input_height_ = input_height;
-      RCLCPP_INFO(logger_, "Preprocess expects max input dimensions: %dx%d", preprocess_input_width_,
-                  preprocess_input_height_);
+      RCLCPP_INFO(logger_, "Preprocess expects max input dimensions: %dx%d", input_width, input_height);
       return true;
     }
     else
