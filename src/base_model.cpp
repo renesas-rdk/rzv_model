@@ -1224,18 +1224,25 @@ std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
   }
 
   // Output transformation parameters
-  RCLCPP_DEBUG(get_logger(), "Transformation parameters:");
+  RCLCPP_DEBUG(get_logger(), "-------- Transformation parameters --------");
   RCLCPP_DEBUG(get_logger(), "Original size: %dx%d", pimpl_->transform_params_.original_size.width,
                pimpl_->transform_params_.original_size.height);
-  RCLCPP_DEBUG(get_logger(), "Original ROI: %dx%d", pimpl_->transform_params_.original_roi.width,
+  RCLCPP_DEBUG(get_logger(), "Original ROI: x=%d, y=%d, w=%d, h=%d ", pimpl_->transform_params_.original_roi.x,
+               pimpl_->transform_params_.original_roi.y, pimpl_->transform_params_.original_roi.width,
                pimpl_->transform_params_.original_roi.height);
-  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI: %dx%d", pimpl_->transform_params_.preprocessed_roi.width,
+  RCLCPP_DEBUG(get_logger(), "Original scale: %f", pimpl_->transform_params_.original_scale);
+  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI: x=%d, y=%d, w=%d, h=%d ", pimpl_->transform_params_.preprocessed_roi.x,
+               pimpl_->transform_params_.preprocessed_roi.y, pimpl_->transform_params_.preprocessed_roi.width,
                pimpl_->transform_params_.preprocessed_roi.height);
   RCLCPP_DEBUG(get_logger(), "Preprocessed ROI scale: %f", pimpl_->transform_params_.preprocessed_roi_scale);
-  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI padding: %dx%d", pimpl_->transform_params_.preprocessed_roi_padding.x,
-               pimpl_->transform_params_.preprocessed_roi_padding.y);
+  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI padding: x=%d, y=%d, w=%d, h=%d",
+               pimpl_->transform_params_.preprocessed_roi_padding.x,
+               pimpl_->transform_params_.preprocessed_roi_padding.y,
+               pimpl_->transform_params_.preprocessed_roi_padding.width,
+               pimpl_->transform_params_.preprocessed_roi_padding.height);
   RCLCPP_DEBUG(get_logger(), "Software crop: %s", pimpl_->transform_params_.sw_crop ? "true" : "false");
   RCLCPP_DEBUG(get_logger(), "Software preprocessing: %s", pimpl_->transform_params_.sw_preprocess ? "true" : "false");
+  RCLCPP_DEBUG(get_logger(), "------------------------------------------");
 
   // Output first 256 input tensor values
   RCLCPP_DEBUG(get_logger(), "Input tensor values: %s",
@@ -1590,7 +1597,6 @@ std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi(const cv
 
   // Calculate the current aspect ratio (width/height) of the ROI
   float current_aspect_ratio = static_cast<float>(scaled_roi.width) / scaled_roi.height;
-  float roi_adjustment_scale = 1.0f;
 
   // Determine if we need to adjust width or height
   cv::Rect adjusted_roi = scaled_roi;
@@ -1606,7 +1612,6 @@ std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi(const cv
       // Update ROI to maintain the same center point
       adjusted_roi.y -= height_diff / 2;
       adjusted_roi.height = new_height;
-      roi_adjustment_scale = static_cast<float>(scaled_roi.height) / new_height;
     }
     else
     {
@@ -1617,7 +1622,6 @@ std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi(const cv
       // Update ROI to maintain the same center point
       adjusted_roi.x -= width_diff / 2;
       adjusted_roi.width = new_width;
-      roi_adjustment_scale = static_cast<float>(scaled_roi.width) / new_width;
     }
 
     RCLCPP_DEBUG(get_logger(), "Adjusted ROI from %dx%d (AR: %.3f) to %dx%d (AR: %.3f)", scaled_roi.width,
@@ -1694,6 +1698,7 @@ std::tuple<cv::Mat, float, cv::Rect, float, bool> BaseModel::adjust_roi(const cv
     result = working_image;
   }
 
+  float roi_adjustment_scale = static_cast<float>(pimpl_->shape_info_.input_width()) / adjusted_roi.width;
   return std::make_tuple(result, original_image_scale, adjusted_roi, roi_adjustment_scale, sw_crop);
 }
 
