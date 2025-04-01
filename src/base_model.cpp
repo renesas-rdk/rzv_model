@@ -380,27 +380,6 @@ public:
       return;
     }
 
-    // DRPAI parameter address aligned to 64 bytes
-    uint8_t para_data[128];
-    if (!Drpai::get_instance().read_block(preprocess_drp_param_addr_, para_data, sizeof(para_data)))
-    {
-      RCLCPP_ERROR(logger_, "Failed to read preprocess parameters");
-      return;
-    }
-
-#if 1
-    // Print the parameters for debugging
-    RCLCPP_DEBUG(logger_, "Preprocess parameters:");
-    std::ostringstream param_str;
-    for (size_t i = 0; i < sizeof(para_data); i++)
-    {
-      if (i % 16 == 0)
-        param_str << "\n";
-      param_str << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(para_data[i]) << " ";
-    }
-    RCLCPP_DEBUG(logger_, "%s", param_str.str().c_str());
-#endif
-
     // Determine input dimensions and crop parameters based on transformation mode
     uint32_t width, height, crop_width, crop_height, crop_x, crop_y;
 
@@ -425,9 +404,54 @@ public:
       crop_y = transform_params_.preprocessed_roi.y;
     }
 
+    // Check if parameters match the last set values, skip update if identical
+    static uint32_t last_width = 0, last_height = 0;
+    static uint32_t last_crop_width = 0, last_crop_height = 0;
+    static uint32_t last_crop_x = 0, last_crop_y = 0;
+
+    bool params_changed = (width != last_width || height != last_height || crop_width != last_crop_width ||
+                           crop_height != last_crop_height || crop_x != last_crop_x || crop_y != last_crop_y);
+
+    if (!params_changed)
+    {
+      RCLCPP_DEBUG(logger_, "Skipping DRP parameter update - values unchanged");
+      return;
+    }
+
+    // Cache the current parameters for future comparison
+    last_width = width;
+    last_height = height;
+    last_crop_width = crop_width;
+    last_crop_height = crop_height;
+    last_crop_x = crop_x;
+    last_crop_y = crop_y;
+
+    RCLCPP_DEBUG(logger_, "-------- Update preprocess DRP parameters --------");
     RCLCPP_DEBUG(logger_, "Preprocess input dimensions: %dx%d", width, height);
     RCLCPP_DEBUG(logger_, "Preprocess crop dimensions: %dx%d", crop_width, crop_height);
     RCLCPP_DEBUG(logger_, "Preprocess crop position: (%d, %d)", crop_x, crop_y);
+    RCLCPP_DEBUG(logger_, "--------------------------------------------------");
+
+    // DRPAI parameter address aligned to 64 bytes
+    uint8_t para_data[128];
+    if (!Drpai::get_instance().read_block(preprocess_drp_param_addr_, para_data, sizeof(para_data)))
+    {
+      RCLCPP_ERROR(logger_, "Failed to read preprocess parameters");
+      return;
+    }
+
+#if 1
+    // Print the parameters for debugging
+    RCLCPP_DEBUG(logger_, "Preprocess parameters:");
+    std::ostringstream param_str;
+    for (size_t i = 0; i < sizeof(para_data); i++)
+    {
+      if (i % 16 == 0)
+        param_str << "\n";
+      param_str << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(para_data[i]) << " ";
+    }
+    RCLCPP_DEBUG(logger_, "%s", param_str.str().c_str());
+#endif
 
     // Helper function to update operator parameters
     auto update_param = [&para_data, this](uint32_t operator_offset, uint32_t param_offset, uint32_t value, size_t size,
