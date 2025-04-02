@@ -66,6 +66,23 @@ public:
   bool is_loaded() const;
   const ModelShapeInfo& get_shape_info() const;
 
+  template <typename ResultType>
+  std::unique_ptr<ResultType> run(const ModelInput& input)
+  {
+    std::unique_ptr<ModelResult> base_result = predict(input);
+    if (!base_result)
+    {
+      return nullptr;
+    }
+    ResultType* typed_result = dynamic_cast<ResultType*>(base_result.get());
+    if (!typed_result)
+    {
+      return nullptr;
+    }
+    std::unique_ptr<ResultType> result(static_cast<ResultType*>(base_result.release()));
+    return result;
+  }
+
 protected:
   virtual std::string get_default_model_path() const;
   virtual void extract_model_specific_shapes(const ModelShapeInfo& shape_info);
@@ -75,7 +92,7 @@ protected:
   virtual std::vector<cv::Mat> inference(const cv::Mat& processed);
   virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat>& output_tensors) = 0;
 
-  std::unique_ptr<ModelResult> run(const ModelInput& input);
+  std::unique_ptr<ModelResult> predict(const ModelInput& input);
   cv::Mat software_preprocess(const ModelInput& input, bool imagenet_preprocess = true);
   std::tuple<cv::Mat, float, cv::Rect> letterbox(const cv::Mat& im, const cv::Size& new_shape = cv::Size(640, 480),
                                                  const cv::Scalar& color = cv::Scalar(114, 114, 114),

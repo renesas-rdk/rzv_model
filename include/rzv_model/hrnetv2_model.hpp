@@ -12,11 +12,13 @@ public:
   HRNetV2Model();
   virtual ~HRNetV2Model();
 
-  std::unique_ptr<KeyPointResult> run(const ModelInput& input)
-  {
-    auto result = BaseModel::run(input);
-    return std::unique_ptr<KeyPointResult>(static_cast<KeyPointResult*>(result.release()));
-  }
+  // Usage examples for running the model:
+  // 1. Using the templated run method (recommended):
+  //    auto result = model->run<rzv_model::KeyPointResult>(input);
+  //
+  // 2. Alternatively, if you're working with the base class:
+  //    auto base_result = model->run(input);
+  //    auto typed_result = dynamic_cast<rzv_model::KeyPointResult*>(base_result.get());
 
 protected:
   void extract_model_specific_shapes(const ModelShapeInfo& shape_info) override;

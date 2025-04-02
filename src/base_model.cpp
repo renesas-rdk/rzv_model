@@ -1308,7 +1308,7 @@ const ModelShapeInfo& BaseModel::get_shape_info() const
   return pimpl_->shape_info_;
 }
 
-std::unique_ptr<ModelResult> BaseModel::run(const ModelInput& input)
+std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput& input)
 {
   if (!pimpl_->drpai_model_loaded_)
   {

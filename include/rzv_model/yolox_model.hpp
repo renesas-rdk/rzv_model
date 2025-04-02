@@ -36,11 +36,13 @@ public:
   float get_iou_threshold() const;
   const std::vector<std::string>& get_class_names() const;
 
-  std::unique_ptr<YOLOXDetectionResult> run(const ModelInput& input)
-  {
-    auto result = BaseModel::run(input);
-    return std::unique_ptr<YOLOXDetectionResult>(static_cast<YOLOXDetectionResult*>(result.release()));
-  }
+  // Usage examples for running the model:
+  // 1. Using the templated run method (recommended):
+  //    auto result = model->run<rzv_model::YOLOXDetectionResult>(input);
+  //
+  // 2. Alternatively, if you're working with the base class:
+  //    auto base_result = model->run(input);
+  //    auto typed_result = dynamic_cast<rzv_model::YOLOXDetectionResult*>(base_result.get());
 
 protected:
   cv::Mat preprocess(const ModelInput& input) override;
