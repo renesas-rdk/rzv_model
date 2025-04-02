@@ -8,15 +8,9 @@ namespace rzv_model
 class HRNetV2Model::Impl
 {
 public:
-  int input_height = 256;
-  int input_width = 256;
   int num_joints = 21;
   int output_height = 64;
   int output_width = 64;
-
-  cv::Rect current_roi;
-  float scale_factor;
-  cv::Point2f offset;
 };
 
 HRNetV2Model::HRNetV2Model() : BaseModel(), pimpl_(std::make_unique<Impl>())
@@ -35,12 +29,6 @@ std::string HRNetV2Model::get_default_model_path() const
 
 void HRNetV2Model::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
 {
-  if (!shape_info.input_shape.empty())
-  {
-    pimpl_->input_height = shape_info.input_height();
-    pimpl_->input_width = shape_info.input_width();
-  }
-
   if (!shape_info.output_shapes.empty())
   {
     const auto& output_shape = shape_info.output_shapes[0];
