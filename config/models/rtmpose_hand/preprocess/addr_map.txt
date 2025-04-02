@@ -1,0 +1,12 @@
+data_in 0 708000
+data 708000 1608000
+data_out 1d10000 c0000
+work 1dd0000 80
+weight 1dd0080 80
+drp_config 1dd0100 15ff40
+aimac_param_cmd 1f30040 20
+aimac_param_desc 1f30080 20
+aimac_cmd 1f300c0 200
+aimac_desc 1f302c0 80
+drp_param 1f30380 160
+drp_desc 1f30500 190
