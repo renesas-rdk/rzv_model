@@ -7,16 +7,28 @@
 
 namespace rzv_model
 {
+struct ModelInput
+{
+  cv::Mat original_image;
+  cv::Rect roi;
+};
+
 struct ModelResult
 {
   virtual ~ModelResult() = default;
   float score = 0.0f;
 };
-
-struct ModelInput
+struct KeyPoint
 {
-  cv::Mat original_image;
-  cv::Rect roi;
+  float x;
+  float y;
+  float confidence;
+  int class_id;
+};
+
+struct KeyPointResult : public ModelResult
+{
+  std::vector<KeyPoint> keypoints;
 };
 
 struct ModelShapeInfo

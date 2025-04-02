@@ -5,18 +5,6 @@
 
 namespace rzv_model
 {
-struct KeyPoint
-{
-  float x;
-  float y;
-  float confidence;
-  int class_id;
-};
-
-struct KeyPointResult : public ModelResult
-{
-  std::vector<KeyPoint> keypoints;
-};
 
 class HRNetV2Model : public BaseModel
 {
