@@ -22,7 +22,6 @@ HRNetV2Model::~HRNetV2Model() = default;
 
 std::string HRNetV2Model::get_default_model_path() const
 {
-  // Base implementation returns an empty string
   // Derived classes should override this to provide a default path
   return "";
 }
@@ -59,58 +58,9 @@ cv::Mat HRNetV2Model::preprocess(const ModelInput& input)
   return BaseModel::preprocess(input);
 }
 
-cv::Mat HRNetV2Model::software_preprocess(const ModelInput& input)
+cv::Mat HRNetV2Model::fallback_preprocess(const ModelInput& input)
 {
-  // Extract the ROI
-  cv::Mat img = input.original_image(input.roi).clone();
-  cv::Size target_size(get_shape_info().input_width(), get_shape_info().input_height());
-
-  // Convert from YUV422 (YUYV) to RGB if needed
-  cv::Mat rgb_img;
-  if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
-  {
-    cv::Mat bgr_img;
-    cv::cvtColor(img, bgr_img, cv::COLOR_YUV2BGR_YUYV);
-    cv::cvtColor(bgr_img, rgb_img, cv::COLOR_BGR2RGB);
-  }
-  else if (img.type() == CV_8UC3)
-  {
-    cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
-  }
-  else
-  {
-    RCLCPP_ERROR(get_logger(), "Unsupported image format: type=%d", img.type());
-    return cv::Mat();
-  }
-
-  // Use letterbox to resize and pad the image
-  float ratio;
-  cv::Rect padding;
-  cv::Mat img_resized;
-  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size);
-
-  // Convert to float32 and normalize to [0,1]
-  img_resized.convertTo(img_resized, CV_32F, 1.0 / 255.0);
-
-  // Normalize using ImageNet mean and std
-  std::vector<cv::Mat> channels(3);
-  cv::split(img_resized, channels);
-  channels[0] = (channels[0] - 0.485f) / 0.229f;  // B
-  channels[1] = (channels[1] - 0.456f) / 0.224f;  // G
-  channels[2] = (channels[2] - 0.406f) / 0.225f;  // R
-
-  // Create the final preprocessed image as float32
-  cv::Mat preprocessed(1, 3 * target_size.height * target_size.width, CV_32F);
-  float* preprocessed_ptr = preprocessed.ptr<float>();
-
-  // Transpose from HWC to CHW format
-  for (int c = 0; c < 3; c++)
-  {
-    memcpy(preprocessed_ptr + c * target_size.height * target_size.width, channels[c].data,
-           target_size.height * target_size.width * sizeof(float));
-  }
-
-  return preprocessed;
+  return BaseModel::software_preprocess(input, true);
 }
 
 std::unique_ptr<ModelResult> HRNetV2Model::postprocess(const std::vector<cv::Mat>& output_tensors)

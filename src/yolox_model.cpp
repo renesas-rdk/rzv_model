@@ -61,9 +61,23 @@ void YoloxModel::set_iou_threshold(float threshold)
 
 std::string YoloxModel::get_default_model_path() const
 {
-  // Base implementation returns an empty string
   // Derived classes should override this to provide a default path
   return "";
+}
+
+float YoloxModel::get_confidence_threshold() const
+{
+  return pimpl_->conf_threshold;
+}
+
+float YoloxModel::get_iou_threshold() const
+{
+  return pimpl_->iou_threshold;
+}
+
+const std::vector<std::string>& YoloxModel::get_class_names() const
+{
+  return pimpl_->class_names;
 }
 
 cv::Mat YoloxModel::preprocess(const ModelInput& input)
@@ -71,55 +85,9 @@ cv::Mat YoloxModel::preprocess(const ModelInput& input)
   return BaseModel::preprocess(input);
 }
 
-cv::Mat YoloxModel::software_preprocess(const ModelInput& input)
+cv::Mat YoloxModel::fallback_preprocess(const ModelInput& input)
 {
-  // Extract the ROI
-  cv::Mat img = input.original_image(input.roi).clone();
-  cv::Size target_size(get_shape_info().input_width(), get_shape_info().input_height());
-
-  // Convert from YUV422 (YUYV) to RGB if needed
-  cv::Mat rgb_img;
-  if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
-  {
-    cv::Mat bgr_img;
-    cv::cvtColor(img, bgr_img, cv::COLOR_YUV2BGR_YUYV);
-    cv::cvtColor(bgr_img, rgb_img, cv::COLOR_BGR2RGB);
-  }
-  else if (img.type() == CV_8UC3)
-  {
-    cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
-  }
-  else
-  {
-    RCLCPP_ERROR(get_logger(), "Unsupported image format: type=%d", img.type());
-    return cv::Mat();
-  }
-
-  // Use letterbox to resize and pad the image
-  float ratio;
-  cv::Rect padding;
-  cv::Mat img_resized;
-  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size);
-
-  // Skip normalization but convert to float32 (keep values in 0-255 range)
-  img_resized.convertTo(img_resized, CV_32F);
-
-  // Transpose from HWC to CHW format
-  std::vector<cv::Mat> channels(3);
-  cv::split(img_resized, channels);
-
-  // Create the final preprocessed image as float32
-  cv::Mat preprocessed(1, 3 * target_size.height * target_size.width, CV_32F);
-  float* preprocessed_ptr = preprocessed.ptr<float>();
-
-  // Copy channel data in CHW format
-  for (int c = 0; c < 3; c++)
-  {
-    memcpy(preprocessed_ptr + c * target_size.height * target_size.width, channels[c].data,
-           target_size.height * target_size.width * sizeof(float));
-  }
-
-  return preprocessed;
+  return BaseModel::software_preprocess(input, false);
 }
 
 std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>& output_tensors)
@@ -305,21 +273,6 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
   }
 
   return result;
-}
-
-float YoloxModel::get_confidence_threshold() const
-{
-  return pimpl_->conf_threshold;
-}
-
-float YoloxModel::get_iou_threshold() const
-{
-  return pimpl_->iou_threshold;
-}
-
-const std::vector<std::string>& YoloxModel::get_class_names() const
-{
-  return pimpl_->class_names;
 }
 
 }  // namespace rzv_model

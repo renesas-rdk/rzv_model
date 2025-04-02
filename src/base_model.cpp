@@ -1472,7 +1472,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     if (pimpl_->pre_runtime_->Pre(&in_param, &output_data, &output_size) > 0)
     {
       RCLCPP_WARN(get_logger(), "Hardware preprocessing failed, falling back to model-specific software preprocessing");
-      preprocessed = software_preprocess(input);
+      preprocessed = fallback_preprocess(input);
       pimpl_->transform_params_.processed = false;
     }
     else
@@ -1484,17 +1484,76 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
   {
     // Fallback to model-specific software preprocessing
     RCLCPP_DEBUG(get_logger(), "No hardware preprocessing available, using software preprocessing");
-    preprocessed = software_preprocess(input);
+    preprocessed = fallback_preprocess(input);
     pimpl_->transform_params_.processed = false;
   }
 
   return preprocessed;
 }
 
-cv::Mat BaseModel::software_preprocess(const ModelInput& input)
+cv::Mat BaseModel::fallback_preprocess(const ModelInput& input)
 {
-  RCLCPP_DEBUG(get_logger(), "Using default software preprocessing (simple ROI extraction)");
-  return input.original_image(input.roi).clone();
+  return software_preprocess(input);
+}
+
+cv::Mat BaseModel::software_preprocess(const ModelInput& input, bool imagenet_preprocess)
+{
+  // Extract the ROI
+  cv::Mat img = input.original_image(input.roi).clone();
+  cv::Size target_size(get_shape_info().input_width(), get_shape_info().input_height());
+
+  // Convert from YUV422 (YUYV) to RGB if needed
+  cv::Mat rgb_img;
+  if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
+  {
+    cv::Mat bgr_img;
+    cv::cvtColor(img, bgr_img, cv::COLOR_YUV2BGR_YUYV);
+    cv::cvtColor(bgr_img, rgb_img, cv::COLOR_BGR2RGB);
+  }
+  else if (img.type() == CV_8UC3)
+  {
+    cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
+  }
+  else
+  {
+    RCLCPP_ERROR(get_logger(), "Unsupported image format: type=%d", img.type());
+    return cv::Mat();
+  }
+
+  // Resize and pad the image
+  float ratio;
+  cv::Rect padding;
+  cv::Mat img_resized;
+  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size);
+
+  // Normalize image
+  if (imagenet_preprocess)
+  {
+    img_resized.convertTo(img_resized, CV_32F, 1.0 / 255.0);
+  }
+  else
+  {
+    img_resized.convertTo(img_resized, CV_32F);
+  }
+  std::vector<cv::Mat> channels(3);
+  cv::split(img_resized, channels);
+  if (imagenet_preprocess)
+  {
+    channels[0] = (channels[0] - 0.485f) / 0.229f;  // R
+    channels[1] = (channels[1] - 0.456f) / 0.224f;  // G
+    channels[2] = (channels[2] - 0.406f) / 0.225f;  // B
+  }
+
+  // Create and fill output tensor (HWC to CHW format)
+  cv::Mat preprocessed(1, 3 * target_size.height * target_size.width, CV_32F);
+  float* preprocessed_ptr = preprocessed.ptr<float>();
+  for (int c = 0; c < 3; c++)
+  {
+    memcpy(preprocessed_ptr + c * target_size.height * target_size.width, channels[c].data,
+           target_size.height * target_size.width * sizeof(float));
+  }
+
+  return preprocessed;
 }
 
 std::vector<cv::Mat> BaseModel::inference(const cv::Mat& processed)
