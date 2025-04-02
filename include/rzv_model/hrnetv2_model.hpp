@@ -24,8 +24,6 @@ public:
   HRNetV2Model();
   virtual ~HRNetV2Model();
 
-  void set_confidence_threshold(float threshold);
-
 protected:
   std::string get_default_model_path() const override;
   void extract_model_specific_shapes(const ModelShapeInfo& shape_info) override;
