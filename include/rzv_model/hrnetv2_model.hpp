@@ -19,7 +19,6 @@ public:
   }
 
 protected:
-  std::string get_default_model_path() const override;
   void extract_model_specific_shapes(const ModelShapeInfo& shape_info) override;
   cv::Mat preprocess(const ModelInput& input) override;
   cv::Mat fallback_preprocess(const ModelInput& input) override;

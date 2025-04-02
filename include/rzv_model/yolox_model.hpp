@@ -43,7 +43,6 @@ public:
   }
 
 protected:
-  std::string get_default_model_path() const override;
   cv::Mat preprocess(const ModelInput& input) override;
   cv::Mat fallback_preprocess(const ModelInput& input) override;
   std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat>& output_tensors) override;

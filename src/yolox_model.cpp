@@ -1,6 +1,5 @@
 #include "rzv_model/yolox_model.hpp"
 #include "rzv_model/utils.hpp"
-#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <cmath>
 #include <algorithm>
 
@@ -57,12 +56,6 @@ void YoloxModel::set_iou_threshold(float threshold)
   {
     RCLCPP_WARN(get_logger(), "Invalid IoU threshold: %.2f (must be between 0.0 and 1.0)", threshold);
   }
-}
-
-std::string YoloxModel::get_default_model_path() const
-{
-  // Derived classes should override this to provide a default path
-  return "";
 }
 
 float YoloxModel::get_confidence_threshold() const

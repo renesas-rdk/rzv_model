@@ -1,6 +1,5 @@
 #include "rzv_model/hrnetv2_model.hpp"
 #include "rzv_model/utils.hpp"
-#include <ament_index_cpp/get_package_share_directory.hpp>
 
 namespace rzv_model
 {
@@ -19,12 +18,6 @@ HRNetV2Model::HRNetV2Model() : BaseModel(), pimpl_(std::make_unique<Impl>())
 }
 
 HRNetV2Model::~HRNetV2Model() = default;
-
-std::string HRNetV2Model::get_default_model_path() const
-{
-  // Derived classes should override this to provide a default path
-  return "";
-}
 
 void HRNetV2Model::extract_model_specific_shapes(const ModelShapeInfo& shape_info)
 {
