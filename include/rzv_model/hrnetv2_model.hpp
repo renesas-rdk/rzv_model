@@ -12,6 +12,12 @@ public:
   HRNetV2Model();
   virtual ~HRNetV2Model();
 
+  std::unique_ptr<KeyPointResult> run(const ModelInput& input)
+  {
+    auto result = BaseModel::run(input);
+    return std::unique_ptr<KeyPointResult>(static_cast<KeyPointResult*>(result.release()));
+  }
+
 protected:
   std::string get_default_model_path() const override;
   void extract_model_specific_shapes(const ModelShapeInfo& shape_info) override;

@@ -36,6 +36,12 @@ public:
   float get_iou_threshold() const;
   const std::vector<std::string>& get_class_names() const;
 
+  std::unique_ptr<YOLOXDetectionResult> run(const ModelInput& input)
+  {
+    auto result = BaseModel::run(input);
+    return std::unique_ptr<YOLOXDetectionResult>(static_cast<YOLOXDetectionResult*>(result.release()));
+  }
+
 protected:
   std::string get_default_model_path() const override;
   cv::Mat preprocess(const ModelInput& input) override;

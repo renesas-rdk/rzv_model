@@ -66,8 +66,6 @@ public:
   bool is_loaded() const;
   const ModelShapeInfo& get_shape_info() const;
 
-  std::unique_ptr<ModelResult> run(const ModelInput& input);
-
 protected:
   virtual std::string get_default_model_path() const;
   virtual void extract_model_specific_shapes(const ModelShapeInfo& shape_info);
@@ -76,6 +74,7 @@ protected:
   virtual cv::Mat software_preprocess(const ModelInput& input);
   virtual std::vector<cv::Mat> inference(const cv::Mat& processed);
   virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat>& output_tensors) = 0;
+  std::unique_ptr<ModelResult> run(const ModelInput& input);
 
   std::tuple<cv::Mat, float, cv::Rect> letterbox(const cv::Mat& im, const cv::Size& new_shape = cv::Size(640, 480),
                                                  const cv::Scalar& color = cv::Scalar(114, 114, 114),
