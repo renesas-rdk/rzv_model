@@ -18,6 +18,7 @@ add_library(${PROJECT_NAME} SHARED
   src/gold_yolox_hand_model.cpp
   src/hrnetv2_hand_landmark_model.cpp
   src/hrnetv2_model.cpp
+  src/mediapipe_hand_landmark_model.cpp
   src/rtmpose_model.cpp
   src/rtmpose_hand_model.cpp
   src/utils.cpp
