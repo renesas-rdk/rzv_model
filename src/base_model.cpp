@@ -1125,7 +1125,6 @@ public:
   std::tuple<cv::Mat, float, cv::Rect, float, bool> adjust_roi(const cv::Mat& im, const cv::Rect& roi,
                                                                float target_aspect_ratio)
   {
-    // The same implementation that was previously in BaseModel::adjust_roi
     // Check if input is valid
     if (im.empty() || roi.width <= 0 || roi.height <= 0 || target_aspect_ratio <= 0)
     {
@@ -1136,7 +1135,7 @@ public:
     cv::Mat working_image = im;
     float original_image_scale = 1.0f;
 
-    // If original image is larger than 1920x1920, resize it
+    // Step 1: If original image is larger than 1920x1920, resize it
     const int MAX_SIZE = 1920;
     cv::Rect scaled_roi = roi;
 
@@ -1161,21 +1160,16 @@ public:
                    working_image.cols, working_image.rows, original_image_scale);
     }
 
-    // Calculate the current aspect ratio (width/height) of the ROI
+    // Step 2: Adjust ROI to maintain the target aspect ratio
     float current_aspect_ratio = static_cast<float>(scaled_roi.width) / scaled_roi.height;
-
-    // Determine if we need to adjust width or height
     cv::Rect adjusted_roi = scaled_roi;
-
-    if (std::abs(current_aspect_ratio - target_aspect_ratio) > 0.01f)  // Allow small tolerance
+    if (std::abs(current_aspect_ratio - target_aspect_ratio) > 0.01f)
     {
       if (current_aspect_ratio > target_aspect_ratio)
       {
         // Current ROI is too wide, need to add height padding
         int new_height = static_cast<int>(std::round(scaled_roi.width / target_aspect_ratio));
         int height_diff = new_height - scaled_roi.height;
-
-        // Update ROI to maintain the same center point
         adjusted_roi.y -= height_diff / 2;
         adjusted_roi.height = new_height;
       }
@@ -1184,8 +1178,6 @@ public:
         // Current ROI is too tall, need to add width padding
         int new_width = static_cast<int>(std::round(scaled_roi.height * target_aspect_ratio));
         int width_diff = new_width - scaled_roi.width;
-
-        // Update ROI to maintain the same center point
         adjusted_roi.x -= width_diff / 2;
         adjusted_roi.width = new_width;
       }
@@ -1193,74 +1185,48 @@ public:
       RCLCPP_DEBUG(logger_, "Adjusted ROI from %dx%d (AR: %.3f) to %dx%d (AR: %.3f)", scaled_roi.width,
                    scaled_roi.height, current_aspect_ratio, adjusted_roi.width, adjusted_roi.height,
                    static_cast<float>(adjusted_roi.width) / adjusted_roi.height);
+      RCLCPP_DEBUG(logger_, "Adjusted ROI: x=%d, y=%d, width=%d, height=%d", adjusted_roi.x, adjusted_roi.y,
+                   adjusted_roi.width, adjusted_roi.height);
     }
 
-    // Check if the adjusted ROI is outside the image bounds and calculate padding requirements
+    // Step 3: Check if adjusted_roi is fully inside the image bounds
     bool sw_crop = false;
-    cv::Rect padding_rect(0, 0, 0, 0);
-
-    // Calculate how much the ROI extends beyond each image boundary
-    if (adjusted_roi.x < 0)
+    cv::Rect image_bounds(0, 0, working_image.cols, working_image.rows);
+    if ((adjusted_roi & image_bounds) != adjusted_roi)
     {
-      padding_rect.x = -adjusted_roi.x;
       sw_crop = true;
+      RCLCPP_DEBUG(logger_, "Adjusted ROI is outside image bounds, S/W cropping needed");
     }
 
-    if (adjusted_roi.y < 0)
-    {
-      padding_rect.y = -adjusted_roi.y;
-      sw_crop = true;
-    }
-
-    if (adjusted_roi.x + adjusted_roi.width > working_image.cols)
-    {
-      padding_rect.width = (adjusted_roi.x + adjusted_roi.width) - working_image.cols;
-      sw_crop = true;
-    }
-
-    if (adjusted_roi.y + adjusted_roi.height > working_image.rows)
-    {
-      padding_rect.height = (adjusted_roi.y + adjusted_roi.height) - working_image.rows;
-      sw_crop = true;
-    }
-
-    // Extract and pad if needed
+    // If the adjusted ROI is outside the image bounds, we need to s/w crop it
+    // otherwise we can use the original image with further h/w crop
     cv::Mat result;
     if (sw_crop)
     {
-      RCLCPP_DEBUG(logger_, "ROI requires padding: left=%d, top=%d, right=%d, bottom=%d", padding_rect.x,
-                   padding_rect.y, padding_rect.width, padding_rect.height);
+      // Create a result image with the same size as adjusted_roi
+      result = cv::Mat(adjusted_roi.height, adjusted_roi.width, working_image.type(), cv::Scalar(0));
 
-      // Create extraction ROI - the valid portion within the image
-      cv::Rect extraction_roi = adjusted_roi;
+      // Calculate the intersection between adjusted_roi and the image bounds
+      cv::Rect intersection = adjusted_roi & image_bounds;
 
-      // Clip extraction ROI to image boundaries
-      if (extraction_roi.x < 0)
-        extraction_roi.x = 0;
-      if (extraction_roi.y < 0)
-        extraction_roi.y = 0;
-      if (extraction_roi.x + extraction_roi.width > working_image.cols)
-        extraction_roi.width = working_image.cols - extraction_roi.x;
-      if (extraction_roi.y + extraction_roi.height > working_image.rows)
-        extraction_roi.height = working_image.rows - extraction_roi.y;
+      if (intersection.area() > 0)
+      {
+        // Extract the overlapping part from the original image
+        cv::Mat overlap_content = working_image(intersection).clone();
 
-      // Extract the available part of the ROI
-      cv::Mat roi_content = working_image(extraction_roi).clone();
+        // Calculate where to place the overlapped content in the result
+        // This maintains the same relative position as in adjusted_roi
+        int dest_x = intersection.x - adjusted_roi.x;
+        int dest_y = intersection.y - adjusted_roi.y;
 
-      // Create result image with padding to match the original requested ROI size
-      result = cv::Mat(adjusted_roi.height, adjusted_roi.width, working_image.type());
-
-      // Calculate position to place the extracted content in the padded result
-      int content_x = padding_rect.x;
-      int content_y = padding_rect.y;
-
-      // Copy the available ROI content into the padded image
-      cv::Mat roi_in_result(result, cv::Rect(content_x, content_y, extraction_roi.width, extraction_roi.height));
-      roi_content.copyTo(roi_in_result);
+        // Copy the overlapped content to the corresponding position in result
+        cv::Mat roi_in_result(result, cv::Rect(dest_x, dest_y, intersection.width, intersection.height));
+        overlap_content.copyTo(roi_in_result);
+      }
     }
     else
     {
-      // No padding needed, return the working image instead
+      // No padding needed, use the working image
       result = working_image;
     }
 
