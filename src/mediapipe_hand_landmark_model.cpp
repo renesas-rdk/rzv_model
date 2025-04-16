@@ -54,7 +54,7 @@ cv::Mat MediaPipeHandLandmarkModel::preprocess(const ModelInput& input)
 
 cv::Mat MediaPipeHandLandmarkModel::fallback_preprocess(const ModelInput& input)
 {
-  return BaseModel::software_preprocess(input, false);
+  return BaseModel::software_preprocess(input, true);
 }
 
 std::unique_ptr<ModelResult> MediaPipeHandLandmarkModel::postprocess(const std::vector<cv::Mat>& output_tensors)
