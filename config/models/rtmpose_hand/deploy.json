@@ -12,8 +12,8 @@
         "flatten_data": "0", 
         "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_0", 
         "layout": "NCHW", 
-        "hash": "a3d2c4d1cd7f3061", 
-        "out_layout": "", 
+        "hash": "f7439178da15ed26", 
+        "out_layout": "NCHW", 
         "num_outputs": "2", 
         "num_inputs": "1", 
         "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_0", 
@@ -77,8 +77,8 @@
         "flatten_data": "0", 
         "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_28", 
         "layout": "NCHW", 
-        "hash": "bf03a2b4ecdae1d2", 
-        "out_layout": "", 
+        "hash": "4873e75a5b2b0344", 
+        "out_layout": "NCHW", 
         "num_outputs": "2", 
         "num_inputs": "1", 
         "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_28", 
@@ -142,8 +142,8 @@
         "flatten_data": "0", 
         "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_64", 
         "layout": "NCHW", 
-        "hash": "91f920ffa6386a66", 
-        "out_layout": "", 
+        "hash": "20fd5674487f0029", 
+        "out_layout": "NCHW", 
         "num_outputs": "2", 
         "num_inputs": "1", 
         "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_64", 
@@ -207,8 +207,8 @@
         "flatten_data": "0", 
         "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_100", 
         "layout": "NCHW", 
-        "hash": "8e7393cef1e75b43", 
-        "out_layout": "", 
+        "hash": "2407c39dc5d58e31", 
+        "out_layout": "NCHW", 
         "num_outputs": "2", 
         "num_inputs": "1", 
         "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_100", 
@@ -582,13 +582,13 @@
     }, 
     {
       "op": "tvm_op", 
-      "name": "tvmgen_default_fused_squeeze_1", 
+      "name": "tvmgen_default_fused_squeeze_transpose", 
       "attrs": {
         "num_outputs": "1", 
         "num_inputs": "2", 
         "flatten_data": "0", 
-        "func_name": "tvmgen_default_fused_squeeze_1", 
-        "hash": "8d1f82298eb6a460"
+        "func_name": "tvmgen_default_fused_squeeze_transpose", 
+        "hash": "37dd20d2b2715b30"
       }, 
       "inputs": [
         [
@@ -605,13 +605,15 @@
     }, 
     {
       "op": "tvm_op", 
-      "name": "tvmgen_default_fused_nn_batch_matmul", 
+      "name": "tvmgen_default_tvmgen_default_mera_drp_main_138", 
       "attrs": {
+        "flatten_data": "0", 
+        "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_138", 
+        "hash": "37761c0b3452beb4", 
         "num_outputs": "1", 
         "num_inputs": "2", 
-        "flatten_data": "0", 
-        "func_name": "tvmgen_default_fused_nn_batch_matmul", 
-        "hash": "aba59031821fbc40"
+        "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_138", 
+        "Compiler": "mera_drp"
       }, 
       "inputs": [
         [
@@ -656,41 +658,15 @@
     }, 
     {
       "op": "tvm_op", 
-      "name": "tvmgen_default_fused_transpose", 
+      "name": "tvmgen_default_tvmgen_default_mera_drp_main_141", 
       "attrs": {
-        "num_outputs": "1", 
-        "num_inputs": "3", 
         "flatten_data": "0", 
-        "func_name": "tvmgen_default_fused_transpose", 
-        "hash": "a4bdff4c62d2924c"
-      }, 
-      "inputs": [
-        [
-          31, 
-          0, 
-          0
-        ], 
-        [
-          31, 
-          1, 
-          0
-        ], 
-        [
-          31, 
-          2, 
-          0
-        ]
-      ]
-    }, 
-    {
-      "op": "tvm_op", 
-      "name": "tvmgen_default_fused_nn_batch_matmul_1", 
-      "attrs": {
+        "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_141", 
+        "hash": "4d10bc96fede4503", 
         "num_outputs": "1", 
         "num_inputs": "2", 
-        "flatten_data": "0", 
-        "func_name": "tvmgen_default_fused_nn_batch_matmul_1", 
-        "hash": "8222a86ba6e75a09"
+        "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_141", 
+        "Compiler": "mera_drp"
       }, 
       "inputs": [
         [
@@ -699,8 +675,8 @@
           0
         ], 
         [
-          40, 
-          0, 
+          31, 
+          1, 
           0
         ]
       ]
@@ -732,7 +708,7 @@
           0
         ], 
         [
-          41, 
+          40, 
           0, 
           0
         ]
@@ -740,19 +716,19 @@
     }, 
     {
       "op": "tvm_op", 
-      "name": "tvmgen_default_tvmgen_default_mera_drp_main_136", 
+      "name": "tvmgen_default_tvmgen_default_mera_drp_main_143", 
       "attrs": {
         "flatten_data": "0", 
-        "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_136", 
-        "hash": "9fa11e60ac6de6b0", 
+        "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_143", 
+        "hash": "27f9258558221122", 
         "num_outputs": "1", 
         "num_inputs": "1", 
-        "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_136", 
+        "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_143", 
         "Compiler": "mera_drp"
       }, 
       "inputs": [
         [
-          42, 
+          41, 
           0, 
           0
         ]
@@ -780,6 +756,26 @@
           0
         ], 
         [
+          42, 
+          0, 
+          0
+        ]
+      ]
+    }, 
+    {
+      "op": "tvm_op", 
+      "name": "tvmgen_default_tvmgen_default_mera_drp_main_144", 
+      "attrs": {
+        "flatten_data": "0", 
+        "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_144", 
+        "hash": "c8796836b4177ab1", 
+        "num_outputs": "1", 
+        "num_inputs": "1", 
+        "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_144", 
+        "Compiler": "mera_drp"
+      }, 
+      "inputs": [
+        [
           43, 
           0, 
           0
@@ -788,19 +784,37 @@
     }, 
     {
       "op": "tvm_op", 
-      "name": "tvmgen_default_tvmgen_default_mera_drp_main_137", 
+      "name": "reshape_nop", 
       "attrs": {
-        "flatten_data": "0", 
-        "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_137", 
-        "hash": "c3f63c3967f98b94", 
         "num_outputs": "1", 
         "num_inputs": "1", 
-        "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_137", 
-        "Compiler": "mera_drp"
+        "flatten_data": "0", 
+        "func_name": "__nop", 
+        "hash": "d14dfa722b4dd086"
       }, 
       "inputs": [
         [
           44, 
+          0, 
+          0
+        ]
+      ]
+    }, 
+    {
+      "op": "tvm_op", 
+      "name": "tvmgen_default_tvmgen_default_mera_drp_main_145", 
+      "attrs": {
+        "flatten_data": "0", 
+        "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_145", 
+        "hash": "9d0a212b516809fa", 
+        "num_outputs": "1", 
+        "num_inputs": "1", 
+        "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_145", 
+        "Compiler": "mera_drp"
+      }, 
+      "inputs": [
+        [
+          43, 
           0, 
           0
         ]
@@ -818,45 +832,7 @@
       }, 
       "inputs": [
         [
-          45, 
-          0, 
-          0
-        ]
-      ]
-    }, 
-    {
-      "op": "tvm_op", 
-      "name": "tvmgen_default_tvmgen_default_mera_drp_main_138", 
-      "attrs": {
-        "flatten_data": "0", 
-        "func_name": "tvmgen_default_tvmgen_default_mera_drp_main_138", 
-        "hash": "a829e6b02979c6a9", 
-        "num_outputs": "1", 
-        "num_inputs": "1", 
-        "global_symbol": "tvmgen_default_tvmgen_default_mera_drp_main_138", 
-        "Compiler": "mera_drp"
-      }, 
-      "inputs": [
-        [
-          44, 
-          0, 
-          0
-        ]
-      ]
-    }, 
-    {
-      "op": "tvm_op", 
-      "name": "reshape_nop", 
-      "attrs": {
-        "num_outputs": "1", 
-        "num_inputs": "1", 
-        "flatten_data": "0", 
-        "func_name": "__nop", 
-        "hash": "d14dfa722b4dd086"
-      }, 
-      "inputs": [
-        [
-          47, 
+          46, 
           0, 
           0
         ]
@@ -884,12 +860,12 @@
   ], 
   "heads": [
     [
-      46, 
+      45, 
       0, 
       0
     ], 
     [
-      48, 
+      47, 
       0, 
       0
     ]
@@ -899,7 +875,6 @@
       "list_str", 
       [
         "float32", 
-        "float16", 
         "float16", 
         "float16", 
         "float16", 
@@ -1013,7 +988,6 @@
         1, 
         1, 
         1, 
-        1, 
         1
       ]
     ], 
@@ -1068,12 +1042,11 @@
         27, 
         25, 
         19, 
-        24, 
-        19, 
+        25, 
         15, 
         20, 
-        24, 
-        24, 
+        25, 
+        25, 
         15, 
         15
       ]
@@ -1124,11 +1097,10 @@
         [1, 21, 1, 128], 
         [1, 21, 1, 128], 
         [1, 21, 128], 
-        [1, 21, 128], 
+        [1, 128, 21], 
         [1, 21, 21], 
         [], 
         [1, 21, 21], 
-        [1, 512, 21], 
         [1, 21, 512], 
         [21, 512], 
         [21, 256], 
@@ -1189,7 +1161,6 @@
     52, 
     53, 
     54, 
-    55, 
-    56
+    55
   ]
 }
