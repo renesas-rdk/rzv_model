@@ -3,10 +3,10 @@ data 708000 1af4000
 data_out 21fc000 4b0000
 work 26ac000 80
 weight 26ac080 80
-drp_config 26ac100 15ff40
-aimac_param_cmd 280c040 20
-aimac_param_desc 280c080 20
-aimac_cmd 280c0c0 200
-aimac_desc 280c2c0 80
-drp_param 280c380 160
-drp_desc 280c500 190
+drp_config 26ac100 188060
+aimac_param_cmd 2834180 20
+aimac_param_desc 28341c0 20
+aimac_cmd 2834200 200
+aimac_desc 2834400 80
+drp_param 2834480 160
+drp_desc 2834600 190
