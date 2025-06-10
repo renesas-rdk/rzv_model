@@ -54,7 +54,10 @@ ament_target_dependencies(${PROJECT_NAME}
 )
 
 # Non-ROS2 dependencies
-set(RENESAS_LIB_PATH "/usr/lib/aarch64-linux-gnu/renesas")
+if(NOT DEFINED RENESAS_LIB_PATH) # Allow overriding via cross compilation
+  set(RENESAS_LIB_PATH "/usr/lib/aarch64-linux-gnu/renesas")
+endif()
+
 target_link_libraries(${PROJECT_NAME}
   ${RENESAS_LIB_PATH}/libopencv_core.so
   ${RENESAS_LIB_PATH}/libopencv_imgproc.so
