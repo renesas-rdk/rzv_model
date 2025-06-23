@@ -1,18 +1,36 @@
-#include <opencv2/opencv.hpp>
-#include <string>
-#include <unistd.h>  // for open/close
-#include <fcntl.h>   // for O_RDWR
+// ********************************************************************************************************************
+// Copyright [2025] Renesas Electronics Corporation and/or its licensors. All Rights Reserved.
+//
+// The contents of this file (the "contents") are proprietary and confidential to Renesas Electronics Corporation
+// and/or its licensors ("Renesas") and subject to statutory and contractual protections.
+//
+// Unless otherwise expressly agreed in writing between Renesas and you: 1) you may not use, copy, modify, distribute,
+// display, or perform the contents; 2) you may not use any name or mark of Renesas for advertising or publicity
+// purposes or in connection with your use of the contents; 3) RENESAS MAKES NO WARRANTY OR REPRESENTATIONS ABOUT THE
+// SUITABILITY OF THE CONTENTS FOR ANY PURPOSE; THE CONTENTS ARE PROVIDED "AS IS" WITHOUT ANY EXPRESS OR IMPLIED
+// WARRANTY, INCLUDING THE IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+// NON-INFRINGEMENT; AND 4) RENESAS SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL, OR CONSEQUENTIAL DAMAGES,
+// INCLUDING DAMAGES RESULTING FROM LOSS OF USE, DATA, OR PROJECTS, WHETHER IN AN ACTION OF CONTRACT OR TORT, ARISING
+// OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE CONTENTS. Third-party contents included in this file may
+// be subject to different terms.
+// ********************************************************************************************************************
 #include "rzv_model/base_model.hpp"
-#include <rcpputils/filesystem_helper.hpp>
+
+#include <fcntl.h>   // for O_RDWR
+#include <unistd.h>  // for open/close
+
 #include <mutex>
+#include <opencv2/opencv.hpp>
+#include <rcpputils/filesystem_helper.hpp>
+#include <string>
 
 // Renesas specific
 #include <linux/drpai.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
-#include <mmngr_user_public.h>
 #include <mmngr_buf_user_public.h>
+#include <mmngr_user_public.h>
 #ifdef __cplusplus
 }
 #endif
@@ -20,8 +38,8 @@ extern "C" {
 // Suppress warnings from DRPAI headers
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
-#include "platform/PreRuntime.h"
 #include "platform/MeraDrpRuntimeWrapper.h"
+#include "platform/PreRuntime.h"
 #pragma GCC diagnostic pop
 
 // Parse TVM JSON model
@@ -37,14 +55,14 @@ struct DmaBuffer
   uint32_t buffer_fd;
   uint32_t size;
   uint32_t physical_address;
-  void* memory;
+  void * memory;
 };
 
 class BaseModel::Impl
 {
 public:
-  PreRuntime* pre_runtime_;
-  MeraDrpRuntimeWrapper* drp_runtime_;
+  PreRuntime * pre_runtime_;
+  MeraDrpRuntimeWrapper * drp_runtime_;
 
   Impl() : logger_(rclcpp::get_logger("Model"))
   {
@@ -55,17 +73,13 @@ public:
     drp_runtime_ = new MeraDrpRuntimeWrapper();
 
     // Use the singleton instance
-    if (!Drpai::get_instance().initialize())
-    {
+    if (!Drpai::get_instance().initialize()) {
       RCLCPP_ERROR(logger_, "Failed to initialize DRPAI device");
-    }
-    else
-    {
+    } else {
       RCLCPP_DEBUG(logger_, "DRPAI device initialized successfully");
     }
 
-    if (drpai_buffer_ == nullptr)
-    {
+    if (drpai_buffer_ == nullptr) {
       RCLCPP_ERROR(logger_, "Failed to allocate DMA buffer");
     }
 
@@ -82,14 +96,12 @@ public:
     free_dma_buffer(drpai_buffer_);
 
     // Clean up the runtime objects
-    if (pre_runtime_)
-    {
+    if (pre_runtime_) {
       delete pre_runtime_;
       pre_runtime_ = nullptr;
     }
 
-    if (drp_runtime_)
-    {
+    if (drp_runtime_) {
       delete drp_runtime_;
       drp_runtime_ = nullptr;
     }
@@ -99,31 +111,27 @@ public:
   {
   public:
     static constexpr uint32_t DRPAI_MAX_FREQ = 2;
-    static constexpr const char* DRPAI_DEVICE = "/dev/drpai0";
+    static constexpr const char * DRPAI_DEVICE = "/dev/drpai0";
 
     // Get the singleton instance
-    static Drpai& get_instance()
+    static Drpai & get_instance()
     {
       static Drpai instance;
       return instance;
     }
 
     // Delete copy and move constructors/assignments
-    Drpai(const Drpai&) = delete;
-    Drpai& operator=(const Drpai&) = delete;
-    Drpai(Drpai&&) = delete;
-    Drpai& operator=(Drpai&&) = delete;
+    Drpai(const Drpai &) = delete;
+    Drpai & operator=(const Drpai &) = delete;
+    Drpai(Drpai &&) = delete;
+    Drpai & operator=(Drpai &&) = delete;
 
-    ~Drpai()
-    {
-      close();
-    }
+    ~Drpai() { close(); }
 
     uint64_t get_start_addr(uint64_t model_size)
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (fd_ < 0)
-        return 0;
+      if (fd_ < 0) return 0;
 
       uint64_t return_addr = current_start_addr_;
       if (model_size > 0 && (current_start_addr_ + model_size <= max_start_addr_))
@@ -134,38 +142,32 @@ public:
       return return_addr;
     }
 
-    bool read_block(uint64_t start_64byte_algined_addr, void* data, uint32_t size)
+    bool read_block(uint64_t start_64byte_algined_addr, void * data, uint32_t size)
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (fd_ < 0)
-        return false;
+      if (fd_ < 0) return false;
 
       drpai_data_t drpai_data;
       drpai_data.address = start_64byte_algined_addr;
       drpai_data.size = size;
-      if (ioctl(fd_, DRPAI_ASSIGN, &drpai_data) == -1)
-        return false;
+      if (ioctl(fd_, DRPAI_ASSIGN, &drpai_data) == -1) return false;
 
-      if (::read(fd_, data, size) == -1)
-        return false;
+      if (::read(fd_, data, size) == -1) return false;
 
       return true;
     }
 
-    bool write_block(uint64_t start_64byte_algined_addr, const void* data, uint32_t size)
+    bool write_block(uint64_t start_64byte_algined_addr, const void * data, uint32_t size)
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (fd_ < 0)
-        return false;
+      if (fd_ < 0) return false;
 
       drpai_data_t drpai_data;
       drpai_data.address = start_64byte_algined_addr;
       drpai_data.size = size;
-      if (ioctl(fd_, DRPAI_ASSIGN, &drpai_data) == -1)
-        return false;
+      if (ioctl(fd_, DRPAI_ASSIGN, &drpai_data) == -1) return false;
 
-      if (::write(fd_, data, size) == -1)
-        return false;
+      if (::write(fd_, data, size) == -1) return false;
 
       return true;
     }
@@ -173,21 +175,17 @@ public:
     bool initialize()
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (fd_ >= 0)
-        return true;  // Already initialized
+      if (fd_ >= 0) return true;  // Already initialized
 
-      if (!open())
-        return false;
+      if (!open()) return false;
 
-      if (!set_freq())
-      {
+      if (!set_freq()) {
         close();
         return false;
       }
 
       drpai_data_t drpai_data;
-      if (ioctl(fd_, DRPAI_GET_DRPAI_AREA, &drpai_data) == -1)
-      {
+      if (ioctl(fd_, DRPAI_GET_DRPAI_AREA, &drpai_data) == -1) {
         close();
         return false;
       }
@@ -199,27 +197,21 @@ public:
 
   private:
     // Private constructor for singleton
-    Drpai()
-    {
-      fd_ = -1;
-    }
+    Drpai() { fd_ = -1; }
 
-    bool open(const std::string& device = DRPAI_DEVICE)
+    bool open(const std::string & device = DRPAI_DEVICE)
     {
-      if (fd_ >= 0)
-        return true;  // Already open
+      if (fd_ >= 0) return true;  // Already open
 
       fd_ = ::open(device.c_str(), O_RDWR);
-      if (fd_ < 0)
-        return false;
+      if (fd_ < 0) return false;
 
       return true;
     }
 
     void close()
     {
-      if (fd_ >= 0)
-      {
+      if (fd_ >= 0) {
         ::close(fd_);
         fd_ = -1;
       }
@@ -227,16 +219,13 @@ public:
 
     bool set_freq()
     {
-      if (fd_ < 0)
-        return false;
+      if (fd_ < 0) return false;
 
       uint32_t freq = DRPAI_MAX_FREQ;
 
-      if (ioctl(fd_, DRPAI_SET_DRP_MAX_FREQ, &freq) == -1)
-        return false;
+      if (ioctl(fd_, DRPAI_SET_DRP_MAX_FREQ, &freq) == -1) return false;
 
-      if (ioctl(fd_, DRPAI_SET_DRPAI_FREQ, &freq) == -1)
-        return false;
+      if (ioctl(fd_, DRPAI_SET_DRPAI_FREQ, &freq) == -1) return false;
 
       return true;
     }
@@ -283,15 +272,15 @@ public:
     bool sw_preprocess;
 
     TransformationParams()
-      : original_size(0, 0)
-      , original_roi(0, 0, 0, 0)
-      , original_scale(1.0f)
-      , preprocessed_roi(0, 0, 0, 0)
-      , preprocessed_roi_scale(1.0f)
-      , preprocessed_roi_padding(0, 0, 0, 0)
-      , sw_crop(false)
-      , processed(false)
-      , sw_preprocess(false)
+    : original_size(0, 0),
+      original_roi(0, 0, 0, 0),
+      original_scale(1.0f),
+      preprocessed_roi(0, 0, 0, 0),
+      preprocessed_roi_scale(1.0f),
+      preprocessed_roi_padding(0, 0, 0, 0),
+      sw_crop(false),
+      processed(false),
+      sw_preprocess(false)
     {
     }
   };
@@ -302,21 +291,20 @@ public:
   std::unique_ptr<DmaBuffer> allocate_dma_buffer(const uint32_t size)
   {
     auto dma_buffer = std::make_unique<DmaBuffer>();
-    if (!dma_buffer)
-    {
+    if (!dma_buffer) {
       RCLCPP_ERROR(logger_, "Failed to allocate DMA buffer");
       return nullptr;
     }
 
     MMNGR_ID memory_id;
     uint32_t physical_addr;
-    void* virtual_addr;
+    void * virtual_addr;
     int dma_fd;
 
     dma_buffer->size = size;
-    mmngr_alloc_in_user_ext(&memory_id, dma_buffer->size, &physical_addr, &virtual_addr, MMNGR_VA_SUPPORT_CACHED, NULL);
-    if (!virtual_addr)
-    {
+    mmngr_alloc_in_user_ext(
+      &memory_id, dma_buffer->size, &physical_addr, &virtual_addr, MMNGR_VA_SUPPORT_CACHED, NULL);
+    if (!virtual_addr) {
       RCLCPP_ERROR(logger_, "Failed to map virtual memory");
       return nullptr;
     }
@@ -331,10 +319,9 @@ public:
     return dma_buffer;
   }
 
-  void free_dma_buffer(std::unique_ptr<DmaBuffer>& dma_buffer)
+  void free_dma_buffer(std::unique_ptr<DmaBuffer> & dma_buffer)
   {
-    if (!dma_buffer)
-    {
+    if (!dma_buffer) {
       RCLCPP_DEBUG(logger_, "Attempted to free null DMA buffer");
       return;
     }
@@ -342,38 +329,34 @@ public:
     dma_buffer.reset();
   }
 
-  void flush_dma_buffer(std::unique_ptr<DmaBuffer>& dma_buffer)
+  void flush_dma_buffer(std::unique_ptr<DmaBuffer> & dma_buffer)
   {
-    if (!dma_buffer)
-    {
+    if (!dma_buffer) {
       RCLCPP_DEBUG(logger_, "Attempted to flush null DMA buffer");
       return;
     }
     mmngr_flush(dma_buffer->index, 0, dma_buffer->size);
   }
 
-  bool load_preprocess(const std::string& model_path)
+  bool load_preprocess(const std::string & model_path)
   {
     drpai_preprocess_loaded_ = false;
 
     rcpputils::fs::path preprocess_path = rcpputils::fs::path(model_path) / "preprocess";
-    if (!rcpputils::fs::is_directory(preprocess_path))
-    {
+    if (!rcpputils::fs::is_directory(preprocess_path)) {
       RCLCPP_INFO(logger_, "No preprocess found in %s", model_path.c_str());
       return true;
     }
 
     uint64_t model_size = inspect_model_memory_size(preprocess_path.string());
     uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
-    if (start_addr == 0)
-    {
+    if (start_addr == 0) {
       RCLCPP_ERROR(logger_, "Failed to get DRPAI start address");
       return false;
     }
     RCLCPP_INFO(logger_, "DRPAI preprocess start address: 0x%lX", start_addr);
 
-    if (pre_runtime_->Load(preprocess_path.string(), start_addr) != 0)
-    {
+    if (pre_runtime_->Load(preprocess_path.string(), start_addr) != 0) {
       RCLCPP_ERROR(logger_, "Failed to load preprocess");
       return false;
     }
@@ -388,8 +371,7 @@ public:
 
   void update_preprocess_drp_param()
   {
-    if (!drpai_preprocess_loaded_ || preprocess_drp_param_addr_ == 0)
-    {
+    if (!drpai_preprocess_loaded_ || preprocess_drp_param_addr_ == 0) {
       RCLCPP_DEBUG(logger_, "Preprocess not loaded or parameters address not available");
       return;
     }
@@ -397,8 +379,7 @@ public:
     // Determine input dimensions and crop parameters based on transformation mode
     uint32_t width, height, crop_width, crop_height, crop_x, crop_y;
 
-    if (transform_params_.sw_crop)
-    {
+    if (transform_params_.sw_crop) {
       // Feed software cropped image and bypass hardware crop
       width = transform_params_.preprocessed_roi.width;
       height = transform_params_.preprocessed_roi.height;
@@ -406,12 +387,12 @@ public:
       crop_height = height;
       crop_x = 0;
       crop_y = 0;
-    }
-    else
-    {
+    } else {
       // Feed original image and use hardware crop
-      width = static_cast<uint32_t>(transform_params_.original_size.width * transform_params_.original_scale);
-      height = static_cast<uint32_t>(transform_params_.original_size.height * transform_params_.original_scale);
+      width = static_cast<uint32_t>(
+        transform_params_.original_size.width * transform_params_.original_scale);
+      height = static_cast<uint32_t>(
+        transform_params_.original_size.height * transform_params_.original_scale);
       crop_width = transform_params_.preprocessed_roi.width;
       crop_height = transform_params_.preprocessed_roi.height;
       crop_x = transform_params_.preprocessed_roi.x;
@@ -419,11 +400,11 @@ public:
     }
 
     // Check if parameters match the last set values, skip update if identical
-    bool params_changed = (width != last_width_ || height != last_height_ || crop_width != last_crop_width_ ||
-                           crop_height != last_crop_height_ || crop_x != last_crop_x_ || crop_y != last_crop_y_);
+    bool params_changed =
+      (width != last_width_ || height != last_height_ || crop_width != last_crop_width_ ||
+       crop_height != last_crop_height_ || crop_x != last_crop_x_ || crop_y != last_crop_y_);
 
-    if (!params_changed)
-    {
+    if (!params_changed) {
       RCLCPP_DEBUG(logger_, "Skipping DRP parameter update - values unchanged");
       return;
     }
@@ -444,33 +425,32 @@ public:
 
     // DRPAI parameter address aligned to 64 bytes
     uint8_t para_data[128];
-    if (!Drpai::get_instance().read_block(preprocess_drp_param_addr_, para_data, sizeof(para_data)))
-    {
+    if (!Drpai::get_instance().read_block(
+          preprocess_drp_param_addr_, para_data, sizeof(para_data))) {
       RCLCPP_ERROR(logger_, "Failed to read preprocess parameters");
       return;
     }
 
     // Helper function to update operator parameters
-    auto update_param = [&para_data, this](uint32_t operator_offset, uint32_t param_offset, uint32_t value, size_t size,
-                                           const char* op_name, const char* param_name) {
+    auto update_param = [&para_data, this](
+                          uint32_t operator_offset, uint32_t param_offset, uint32_t value,
+                          size_t size, const char * op_name, const char * param_name) {
       uint32_t addr = operator_offset + param_offset;
       if (addr + size > sizeof(para_data))  // More precise bounds check
       {
-        RCLCPP_ERROR(logger_, "Parameter address out of bounds: %s:%s at offset %u", op_name, param_name, addr);
+        RCLCPP_ERROR(
+          logger_, "Parameter address out of bounds: %s:%s at offset %u", op_name, param_name,
+          addr);
         return;
       }
 
-      if (size == 2)
-      {
-        *reinterpret_cast<uint16_t*>(para_data + addr) = static_cast<uint16_t>(value);
-      }
-      else if (size == 4)
-      {
-        *reinterpret_cast<uint32_t*>(para_data + addr) = value;
-      }
-      else
-      {
-        RCLCPP_ERROR(logger_, "Unsupported parameter size: %zu for %s:%s", size, op_name, param_name);
+      if (size == 2) {
+        *reinterpret_cast<uint16_t *>(para_data + addr) = static_cast<uint16_t>(value);
+      } else if (size == 4) {
+        *reinterpret_cast<uint32_t *>(para_data + addr) = value;
+      } else {
+        RCLCPP_ERROR(
+          logger_, "Unsupported parameter size: %zu for %s:%s", size, op_name, param_name);
       }
     };
 
@@ -494,19 +474,18 @@ public:
     update_param(112, 10, crop_height, 2, "resize_hwc", "IMG_IHEIGHT");
 
     // Write the updated parameters back to DRPAI
-    if (!Drpai::get_instance().write_block(preprocess_drp_param_addr_, para_data, sizeof(para_data)))
-    {
+    if (!Drpai::get_instance().write_block(
+          preprocess_drp_param_addr_, para_data, sizeof(para_data))) {
       RCLCPP_ERROR(logger_, "Failed to write preprocess parameters");
     }
   }
 
-  uint32_t inspect_drp_param_offset(const std::string& preprocess_path)
+  uint32_t inspect_drp_param_offset(const std::string & preprocess_path)
   {
     std::string addr_map_path = preprocess_path + "/addr_map.txt";
     std::ifstream addr_map_file(addr_map_path);
 
-    if (!addr_map_file.is_open())
-    {
+    if (!addr_map_file.is_open()) {
       RCLCPP_WARN(logger_, "Could not open addr_map.txt file: %s", addr_map_path.c_str());
       return 0;
     }
@@ -515,8 +494,7 @@ public:
     uint32_t drp_param_addr = 0;
 
     // Read through the file line by line
-    while (std::getline(addr_map_file, line))
-    {
+    while (std::getline(addr_map_file, line)) {
       std::istringstream iss(line);
       std::string section_name;
       uint32_t addr = 0;
@@ -526,27 +504,24 @@ public:
       iss >> section_name >> std::hex >> addr >> size;
 
       // Check if this is the drp_param section
-      if (section_name == "drp_param")
-      {
+      if (section_name == "drp_param") {
         drp_param_addr = addr;
         break;
       }
     }
 
-    if (drp_param_addr == 0)
-    {
+    if (drp_param_addr == 0) {
       RCLCPP_WARN(logger_, "drp_param section not found in addr_map.txt");
     }
 
     return drp_param_addr;
   }
 
-  bool inspect_preprocess_params(const std::string& preprocess_path)
+  bool inspect_preprocess_params(const std::string & preprocess_path)
   {
     std::string param_file_path = preprocess_path + "/drp_param_info.txt";
     std::ifstream param_file(param_file_path);
-    if (!param_file.is_open())
-    {
+    if (!param_file.is_open()) {
       RCLCPP_WARN(logger_, "Could not open preprocess param file: %s", param_file_path.c_str());
       return false;
     }
@@ -559,47 +534,34 @@ public:
     bool width_found = false;
     bool height_found = false;
 
-    while (std::getline(param_file, line))
-    {
+    while (std::getline(param_file, line)) {
       // Check for IMG_IWIDHT parameter (note the spelling in the file)
-      if (line.find("Param:IMG_IWIDHT") != std::string::npos)
-      {
+      if (line.find("Param:IMG_IWIDHT") != std::string::npos) {
         size_t value_pos = line.find("Value:");
-        if (value_pos != std::string::npos)
-        {
+        if (value_pos != std::string::npos) {
           size_t comma_pos = line.find(",", value_pos);
-          if (comma_pos != std::string::npos)
-          {
+          if (comma_pos != std::string::npos) {
             std::string value_str = line.substr(value_pos + 6, comma_pos - (value_pos + 6));
-            try
-            {
+            try {
               input_width = std::stoll(value_str);
               width_found = true;
-            }
-            catch (const std::exception& e)
-            {
+            } catch (const std::exception & e) {
               RCLCPP_ERROR(logger_, "Failed to parse input width: %s", e.what());
             }
           }
         }
       }
       // Check for IMG_IHEIGHT parameter
-      else if (line.find("Param:IMG_IHEIGHT") != std::string::npos)
-      {
+      else if (line.find("Param:IMG_IHEIGHT") != std::string::npos) {
         size_t value_pos = line.find("Value:");
-        if (value_pos != std::string::npos)
-        {
+        if (value_pos != std::string::npos) {
           size_t comma_pos = line.find(",", value_pos);
-          if (comma_pos != std::string::npos)
-          {
+          if (comma_pos != std::string::npos) {
             std::string value_str = line.substr(value_pos + 6, comma_pos - (value_pos + 6));
-            try
-            {
+            try {
               input_height = std::stoll(value_str);
               height_found = true;
-            }
-            catch (const std::exception& e)
-            {
+            } catch (const std::exception & e) {
               RCLCPP_ERROR(logger_, "Failed to parse input height: %s", e.what());
             }
           }
@@ -607,47 +569,42 @@ public:
       }
 
       // If we found both parameters, we can stop reading the file
-      if (width_found && height_found)
-      {
+      if (width_found && height_found) {
         break;
       }
     }
 
     // Store the parameters in the implementation if found
-    if (width_found && height_found)
-    {
-      RCLCPP_INFO(logger_, "Preprocess expects max input dimensions: %ldx%ld", input_width, input_height);
+    if (width_found && height_found) {
+      RCLCPP_INFO(
+        logger_, "Preprocess expects max input dimensions: %ldx%ld", input_width, input_height);
       return true;
-    }
-    else
-    {
-      RCLCPP_ERROR(logger_, "Could not find preprocess input dimensions in %s", param_file_path.c_str());
+    } else {
+      RCLCPP_ERROR(
+        logger_, "Could not find preprocess input dimensions in %s", param_file_path.c_str());
       return false;
     }
   }
 
-  bool load_inference(const std::string& model_path)
+  bool load_inference(const std::string & model_path)
   {
     drpai_model_loaded_ = false;
 
     rcpputils::fs::path deploy_path = rcpputils::fs::path(model_path) / "deploy.so";
-    if (!rcpputils::fs::exists(deploy_path))
-    {
+    if (!rcpputils::fs::exists(deploy_path)) {
       RCLCPP_ERROR(logger_, "No model files (deploy.so, etc) found in %s", model_path.c_str());
       return false;
     }
 
     uint64_t model_size = inspect_model_memory_size(model_path);
     uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
-    if (start_addr == 0)
-    {
+    if (start_addr == 0) {
       RCLCPP_ERROR(logger_, "Failed to get DRPAI start address");
       return false;
     }
     RCLCPP_INFO(logger_, "DRPAI inference start address: 0x%lX", start_addr);
 
-    if (!drp_runtime_->LoadModel(model_path, start_addr))
-    {
+    if (!drp_runtime_->LoadModel(model_path, start_addr)) {
       RCLCPP_ERROR(logger_, "Failed to load model");
       return false;
     }
@@ -656,35 +613,33 @@ public:
     return true;
   }
 
-  bool load_model(const std::string& model_path)
+  bool load_model(const std::string & model_path)
   {
     RCLCPP_INFO(logger_, "Loading model from path: %s", model_path.c_str());
 
     // Check if model path exists and is a directory
-    if (!rcpputils::fs::exists(model_path) || !rcpputils::fs::is_directory(model_path))
-    {
-      RCLCPP_ERROR(logger_, "Model path does not exist or is not a directory: %s", model_path.c_str());
+    if (!rcpputils::fs::exists(model_path) || !rcpputils::fs::is_directory(model_path)) {
+      RCLCPP_ERROR(
+        logger_, "Model path does not exist or is not a directory: %s", model_path.c_str());
       return false;
     }
 
     // First load and parse the model JSON to extract shape information
-    if (!inspect_model_shapes(model_path))
-    {
+    if (!inspect_model_shapes(model_path)) {
       RCLCPP_WARN(logger_, "Failed to parse model shapes from JSON, using defaults");
       // Continue loading even if shape inspection fails
     }
 
     // Load preprocessing if available
     bool preprocess_success = load_preprocess(model_path);
-    if (!preprocess_success)
-    {
-      RCLCPP_WARN(logger_, "Failed to load preprocessing module, software preprocessing will be used");
+    if (!preprocess_success) {
+      RCLCPP_WARN(
+        logger_, "Failed to load preprocessing module, software preprocessing will be used");
       // Continue without preprocessing
     }
 
     // Load the inference model (this is required)
-    if (!load_inference(model_path))
-    {
+    if (!load_inference(model_path)) {
       RCLCPP_ERROR(logger_, "Failed to load inference model");
       return false;
     }
@@ -693,13 +648,12 @@ public:
     return true;
   }
 
-  uint64_t inspect_model_memory_size(const std::string& model_path)
+  uint64_t inspect_model_memory_size(const std::string & model_path)
   {
     std::string addr_map_path = model_path + "/addr_map.txt";
     std::ifstream addr_map_file(addr_map_path);
 
-    if (!addr_map_file.is_open())
-    {
+    if (!addr_map_file.is_open()) {
       RCLCPP_WARN(logger_, "Could not open addr_map.txt file: %s", addr_map_path.c_str());
       uint64_t default_size = 0x2000000;
       RCLCPP_WARN(logger_, "Using default memory size: 0x%lx", default_size);
@@ -710,10 +664,8 @@ public:
     std::string last_line;
 
     // Read the entire file to get the last line
-    while (std::getline(addr_map_file, line))
-    {
-      if (!line.empty())
-      {
+    while (std::getline(addr_map_file, line)) {
+      if (!line.empty()) {
         last_line = line;
       }
     }
@@ -726,7 +678,9 @@ public:
 
     iss >> section_name >> std::hex >> address >> size;
 
-    RCLCPP_DEBUG(logger_, "Last section: %s, address: 0x%lx, size: 0x%lx", section_name.c_str(), address, size);
+    RCLCPP_DEBUG(
+      logger_, "Last section: %s, address: 0x%lx, size: 0x%lx", section_name.c_str(), address,
+      size);
 
     // Calculate total memory size
     uint64_t total_size = address + size;
@@ -747,16 +701,15 @@ public:
 
   void get_result()
   {
-    std::tuple<InOutDataType, void*, int64_t> output;
+    std::tuple<InOutDataType, void *, int64_t> output;
     InOutDataType output_type;
-    void* output_data;
+    void * output_data;
     int64_t output_cnt;
 
     std::vector<cv::Mat> output_tensors;
 
     int32_t num_output = drp_runtime_->GetNumOutput();
-    for (int32_t i = 0; i < num_output; i++)
-    {
+    for (int32_t i = 0; i < num_output; i++) {
       output = drp_runtime_->GetOutput(i);
       output_type = std::get<0>(output);
       output_data = std::get<1>(output);
@@ -764,55 +717,45 @@ public:
 
       cv::Mat output_tensor;
 
-      if (output_type == InOutDataType::FLOAT32)
-      {
+      if (output_type == InOutDataType::FLOAT32) {
         output_tensor = cv::Mat(1, output_cnt, CV_32F, output_data).clone();
-      }
-      else if (output_type == InOutDataType::FLOAT16)
-      {
+      } else if (output_type == InOutDataType::FLOAT16) {
         output_tensor = cv::Mat(1, output_cnt, CV_32F);
-        float* out_ptr = output_tensor.ptr<float>();
-        uint16_t* in_ptr = static_cast<uint16_t*>(output_data);
-        for (int j = 0; j < output_cnt; j++)
-        {
+        float * out_ptr = output_tensor.ptr<float>();
+        uint16_t * in_ptr = static_cast<uint16_t *>(output_data);
+        for (int j = 0; j < output_cnt; j++) {
           out_ptr[j] = convert_float16_to_float32(in_ptr[j]);
         }
-      }
-      else
-      {
+      } else {
         RCLCPP_ERROR(logger_, "Unsupported output tensor data type");
         continue;
       }
 
       // Reshape the tensor if shape information is available
-      if (i < static_cast<int32_t>(shape_info_.output_shapes.size()) && !shape_info_.output_shapes[i].empty())
-      {
+      if (
+        i < static_cast<int32_t>(shape_info_.output_shapes.size()) &&
+        !shape_info_.output_shapes[i].empty()) {
         std::vector<int> dims;
-        for (auto dim : shape_info_.output_shapes[i])
-        {
+        for (auto dim : shape_info_.output_shapes[i]) {
           dims.push_back(static_cast<int>(dim));
         }
         // Reverse dimensions for OpenCV (which uses row-major order)
         // std::reverse(dims.begin(), dims.end());
 
-        try
-        {
+        try {
           output_tensor = output_tensor.reshape(1, dims);
-          RCLCPP_DEBUG(logger_, "Reshaped output tensor %d to dimensions: %s", i,
-                       [&dims]() {
-                         std::string shape = "";
-                         for (size_t i = 0; i < dims.size(); ++i)
-                         {
-                           shape += std::to_string(dims[i]);
-                           if (i < dims.size() - 1)
-                             shape += "x";
-                         }
-                         return shape;
-                       }()
-                           .c_str());
-        }
-        catch (const cv::Exception& e)
-        {
+          RCLCPP_DEBUG(
+            logger_, "Reshaped output tensor %d to dimensions: %s", i,
+            [&dims]() {
+              std::string shape = "";
+              for (size_t i = 0; i < dims.size(); ++i) {
+                shape += std::to_string(dims[i]);
+                if (i < dims.size() - 1) shape += "x";
+              }
+              return shape;
+            }()
+              .c_str());
+        } catch (const cv::Exception & e) {
           RCLCPP_WARN(logger_, "Failed to reshape tensor: %s", e.what());
         }
       }
@@ -820,8 +763,7 @@ public:
       output_tensors.push_back(output_tensor);
     }
 
-    if (output_tensors.empty())
-    {
+    if (output_tensors.empty()) {
       RCLCPP_WARN(logger_, "No output tensors produced");
       return;
     }
@@ -830,24 +772,21 @@ public:
     RCLCPP_DEBUG(logger_, "Generated %zu output tensors", output_tensors_.size());
   }
 
-  bool inspect_model_shapes(const std::string& model_path)
+  bool inspect_model_shapes(const std::string & model_path)
   {
     std::string json_path = model_path + "/deploy.json";
 
     std::ifstream json_file(json_path);
-    if (!json_file.is_open())
-    {
+    if (!json_file.is_open()) {
       RCLCPP_WARN(logger_, "Could not open model JSON file: %s", json_path.c_str());
       return false;
     }
 
-    try
-    {
+    try {
       // Simple JSON parsing without external libraries
       std::string line;
       std::string json_content;
-      while (std::getline(json_file, line))
-      {
+      while (std::getline(json_file, line)) {
         json_content += line;
       }
 
@@ -856,27 +795,23 @@ public:
       // Parse input index (directly from arg_nodes array)
       std::vector<int> input_indices;
       size_t arg_pos = json_content.find("\"arg_nodes\"");
-      if (arg_pos != std::string::npos)
-      {
+      if (arg_pos != std::string::npos) {
         size_t arg_array_start = json_content.find("[", arg_pos);
         size_t arg_array_end = json_content.find("]", arg_array_start);
 
-        if (arg_array_start != std::string::npos && arg_array_end != std::string::npos)
-        {
-          std::string arg_array = json_content.substr(arg_array_start + 1, arg_array_end - arg_array_start - 1);
+        if (arg_array_start != std::string::npos && arg_array_end != std::string::npos) {
+          std::string arg_array =
+            json_content.substr(arg_array_start + 1, arg_array_end - arg_array_start - 1);
           std::stringstream ss(arg_array);
           int idx;
-          while (ss >> idx)
-          {
+          while (ss >> idx) {
             input_indices.push_back(idx);
-            if (ss.peek() == ',')
-              ss.ignore();
+            if (ss.peek() == ',') ss.ignore();
           }
         }
       }
 
-      if (input_indices.empty())
-      {
+      if (input_indices.empty()) {
         RCLCPP_ERROR(logger_, "No input indices found in arg_nodes");
         return false;
       }
@@ -886,28 +821,24 @@ public:
       int max_output_idx = -1;
 
       size_t heads_pos = json_content.find("\"heads\"");
-      if (heads_pos != std::string::npos)
-      {
+      if (heads_pos != std::string::npos) {
         // Find the opening bracket of the heads array
         size_t opening_bracket = json_content.find("[", heads_pos);
-        if (opening_bracket != std::string::npos)
-        {
+        if (opening_bracket != std::string::npos) {
           size_t pos = opening_bracket;
 
           // Now find each nested array within heads
-          while ((pos = json_content.find("[", pos + 1)) != std::string::npos)
-          {
+          while ((pos = json_content.find("[", pos + 1)) != std::string::npos) {
             // Check if we're still within the heads section
-            if (json_content.find("attrs", heads_pos) != std::string::npos &&
-                pos > json_content.find("attrs", heads_pos))
-            {
+            if (
+              json_content.find("attrs", heads_pos) != std::string::npos &&
+              pos > json_content.find("attrs", heads_pos)) {
               break;  // We've reached the attrs section
             }
 
             // Extract the content of this subarray
             size_t subarray_end = json_content.find("]", pos);
-            if (subarray_end == std::string::npos)
-              break;
+            if (subarray_end == std::string::npos) break;
 
             std::string subarray = json_content.substr(pos + 1, subarray_end - pos - 1);
 
@@ -915,28 +846,23 @@ public:
             std::vector<int> subarray_values;
             std::stringstream ss(subarray);
             std::string value;
-            while (std::getline(ss, value, ','))
-            {
+            while (std::getline(ss, value, ',')) {
               // Remove whitespace
-              value.erase(std::remove_if(value.begin(), value.end(), [](char c) { return std::isspace(c); }),
-                          value.end());
+              value.erase(
+                std::remove_if(value.begin(), value.end(), [](char c) { return std::isspace(c); }),
+                value.end());
 
-              if (!value.empty())
-              {
-                try
-                {
+              if (!value.empty()) {
+                try {
                   subarray_values.push_back(std::stoi(value));
-                }
-                catch (const std::exception& e)
-                {
+                } catch (const std::exception & e) {
                   RCLCPP_ERROR(logger_, "Failed to parse head value: %s", e.what());
                 }
               }
             }
 
             // We need at least two values: node_idx and output_idx
-            if (subarray_values.size() >= 2)
-            {
+            if (subarray_values.size() >= 2) {
               // int node_idx = subarray_values[0];
               int output_idx = subarray_values[1];
 
@@ -944,49 +870,43 @@ public:
               output_indices.push_back(output_idx);
 
               // Update max_output_idx
-              if (output_idx > max_output_idx)
-              {
+              if (output_idx > max_output_idx) {
                 max_output_idx = output_idx;
               }
             }
 
             // Check for the end of the heads array
             pos = subarray_end;
-            if (pos + 1 < json_content.length() && json_content[pos + 1] == ']')
-            {
+            if (pos + 1 < json_content.length() && json_content[pos + 1] == ']') {
               break;  // End of the heads array
             }
           }
         }
       }
 
-      if (output_indices.empty())
-      {
+      if (output_indices.empty()) {
         RCLCPP_ERROR(logger_, "No output indices found in heads");
         return false;
       }
 
       // Find and parse shapes section
       size_t shape_pos = json_content.find("\"shape\"");
-      if (shape_pos != std::string::npos)
-      {
+      if (shape_pos != std::string::npos) {
         size_t list_shape_start = json_content.find("[", shape_pos);
         size_t list_shape_end = json_content.find("]", list_shape_start);
 
-        if (json_content.find("list_shape", shape_pos) != std::string::npos && list_shape_start != std::string::npos &&
-            list_shape_end != std::string::npos)
-        {
+        if (
+          json_content.find("list_shape", shape_pos) != std::string::npos &&
+          list_shape_start != std::string::npos && list_shape_end != std::string::npos) {
           // The shapes array is after "list_shape"
           size_t shapes_array_start = json_content.find("[", list_shape_start + 1);
 
-          if (shapes_array_start != std::string::npos)
-          {
+          if (shapes_array_start != std::string::npos) {
             // Find matching bracket for shapes array
             int bracket_count = 1;
             size_t pos = shapes_array_start + 1;
 
-            while (pos < json_content.length() && bracket_count > 0)
-            {
+            while (pos < json_content.length() && bracket_count > 0) {
               if (json_content[pos] == '[')
                 bracket_count++;
               else if (json_content[pos] == ']')
@@ -994,41 +914,34 @@ public:
               pos++;
             }
 
-            if (bracket_count == 0)
-            {
+            if (bracket_count == 0) {
               // Extract the shapes content
-              std::string shapes_content = json_content.substr(shapes_array_start, pos - shapes_array_start);
+              std::string shapes_content =
+                json_content.substr(shapes_array_start, pos - shapes_array_start);
 
               // Parse each shape array
               std::vector<std::vector<int64_t>> all_shapes;
               pos = 0;
 
-              while ((pos = shapes_content.find("[", pos + 1)) != std::string::npos)
-              {
+              while ((pos = shapes_content.find("[", pos + 1)) != std::string::npos) {
                 size_t shape_end = shapes_content.find("]", pos);
-                if (shape_end == std::string::npos)
-                  break;
+                if (shape_end == std::string::npos) break;
 
                 // Check if this is an empty array "[]"
-                if (shape_end == pos + 1)
-                {
+                if (shape_end == pos + 1) {
                   // Empty array - add an empty vector
                   all_shapes.push_back(std::vector<int64_t>());
-                }
-                else
-                {
+                } else {
                   // Regular shape array with dimensions
                   std::string shape_str = shapes_content.substr(pos + 1, shape_end - pos - 1);
                   std::vector<int64_t> shape_dims;
                   std::stringstream ss(shape_str);
                   int64_t dim;
 
-                  while (ss >> dim)
-                  {
+                  while (ss >> dim) {
                     shape_dims.push_back(dim);
                     // Skip commas
-                    if (ss.peek() == ',')
-                      ss.ignore();
+                    if (ss.peek() == ',') ss.ignore();
                   }
 
                   all_shapes.push_back(shape_dims);
@@ -1041,27 +954,22 @@ public:
               int shape_correction = 0;
 
               // Map max output node index to the last shape in the array
-              if (max_output_idx >= 0 && max_output_idx != shapes_count - 1)
-              {
+              if (max_output_idx >= 0 && max_output_idx != shapes_count - 1) {
                 shape_correction = (shapes_count - 1) - max_output_idx;
                 RCLCPP_DEBUG(logger_, "Output shape correction: %d", shape_correction);
               }
 
               // Process input shapes - NO CORRECTION (use original indices)
-              for (int input_idx : input_indices)
-              {
+              for (int input_idx : input_indices) {
                 // Use original index for inputs, no correction
-                if (input_idx >= 0 && input_idx < static_cast<int>(all_shapes.size()))
-                {
+                if (input_idx >= 0 && input_idx < static_cast<int>(all_shapes.size())) {
                   shape_info_.input_shape = all_shapes[input_idx];
                   shape_info_.input_dtype = "float32";  // Default
 
                   std::string shape_str = "[";
-                  for (size_t i = 0; i < shape_info_.input_shape.size(); i++)
-                  {
+                  for (size_t i = 0; i < shape_info_.input_shape.size(); i++) {
                     shape_str += std::to_string(shape_info_.input_shape[i]);
-                    if (i < shape_info_.input_shape.size() - 1)
-                      shape_str += ",";
+                    if (i < shape_info_.input_shape.size() - 1) shape_str += ",";
                   }
                   shape_str += "]";
 
@@ -1074,16 +982,13 @@ public:
               shape_info_.output_shapes.clear();
               shape_info_.output_dtypes.clear();
 
-              for (size_t i = 0; i < output_indices.size(); i++)
-              {
+              for (size_t i = 0; i < output_indices.size(); i++) {
                 int output_idx = output_indices[i];
                 int corrected_idx = output_idx + shape_correction;
 
-                if (corrected_idx >= 0 && corrected_idx < static_cast<int>(all_shapes.size()))
-                {
+                if (corrected_idx >= 0 && corrected_idx < static_cast<int>(all_shapes.size())) {
                   // Check if this is an empty shape
-                  if (all_shapes[corrected_idx].empty())
-                  {
+                  if (all_shapes[corrected_idx].empty()) {
                     continue;
                   }
 
@@ -1091,20 +996,17 @@ public:
                   shape_info_.output_dtypes.push_back("float32");  // Default
 
                   std::string shape_str = "[";
-                  for (size_t j = 0; j < shape_info_.output_shapes.back().size(); j++)
-                  {
+                  for (size_t j = 0; j < shape_info_.output_shapes.back().size(); j++) {
                     shape_str += std::to_string(shape_info_.output_shapes.back()[j]);
-                    if (j < shape_info_.output_shapes.back().size() - 1)
-                      shape_str += ",";
+                    if (j < shape_info_.output_shapes.back().size() - 1) shape_str += ",";
                   }
                   shape_str += "]";
 
                   RCLCPP_INFO(logger_, "Model output %zu shape: %s", i, shape_str.c_str());
-                  RCLCPP_DEBUG(logger_, "Output index %d (corrected %d) shape: %s", output_idx, corrected_idx,
-                               shape_str.c_str());
-                }
-                else
-                {
+                  RCLCPP_DEBUG(
+                    logger_, "Output index %d (corrected %d) shape: %s", output_idx, corrected_idx,
+                    shape_str.c_str());
+                } else {
                   RCLCPP_WARN(logger_, "Output index %d out of range", corrected_idx);
                 }
               }
@@ -1114,20 +1016,17 @@ public:
       }
 
       return !shape_info_.input_shape.empty() && !shape_info_.output_shapes.empty();
-    }
-    catch (const std::exception& e)
-    {
+    } catch (const std::exception & e) {
       RCLCPP_ERROR(logger_, "Error parsing model JSON: %s", e.what());
       return false;
     }
   }
 
-  std::tuple<cv::Mat, float, cv::Rect, float, bool> adjust_roi(const cv::Mat& im, const cv::Rect& roi,
-                                                               float target_aspect_ratio)
+  std::tuple<cv::Mat, float, cv::Rect, float, bool> adjust_roi(
+    const cv::Mat & im, const cv::Rect & roi, float target_aspect_ratio)
   {
     // Check if input is valid
-    if (im.empty() || roi.width <= 0 || roi.height <= 0 || target_aspect_ratio <= 0)
-    {
+    if (im.empty() || roi.width <= 0 || roi.height <= 0 || target_aspect_ratio <= 0) {
       RCLCPP_ERROR(logger_, "Invalid input parameters for ROI aspect ratio adjustment");
       return std::make_tuple(cv::Mat(), 1.0f, cv::Rect(0, 0, 0, 0), 1.0f, false);
     }
@@ -1139,10 +1038,10 @@ public:
     const int MAX_SIZE = 1920;
     cv::Rect scaled_roi = roi;
 
-    if (im.cols > MAX_SIZE || im.rows > MAX_SIZE)
-    {
-      float resize_scale = std::min(static_cast<float>(MAX_SIZE) / static_cast<float>(im.cols),
-                                    static_cast<float>(MAX_SIZE) / static_cast<float>(im.rows));
+    if (im.cols > MAX_SIZE || im.rows > MAX_SIZE) {
+      float resize_scale = std::min(
+        static_cast<float>(MAX_SIZE) / static_cast<float>(im.cols),
+        static_cast<float>(MAX_SIZE) / static_cast<float>(im.rows));
 
       int new_width = static_cast<int>(std::round(im.cols * resize_scale));
       int new_height = static_cast<int>(std::round(im.rows * resize_scale));
@@ -1156,25 +1055,22 @@ public:
       scaled_roi.height = static_cast<int>(roi.height * resize_scale);
 
       original_image_scale = resize_scale;
-      RCLCPP_DEBUG(logger_, "Resized original image from %dx%d to %dx%d with scale %.3f", im.cols, im.rows,
-                   working_image.cols, working_image.rows, original_image_scale);
+      RCLCPP_DEBUG(
+        logger_, "Resized original image from %dx%d to %dx%d with scale %.3f", im.cols, im.rows,
+        working_image.cols, working_image.rows, original_image_scale);
     }
 
     // Step 2: Adjust ROI to maintain the target aspect ratio
     float current_aspect_ratio = static_cast<float>(scaled_roi.width) / scaled_roi.height;
     cv::Rect adjusted_roi = scaled_roi;
-    if (std::abs(current_aspect_ratio - target_aspect_ratio) > 0.01f)
-    {
-      if (current_aspect_ratio > target_aspect_ratio)
-      {
+    if (std::abs(current_aspect_ratio - target_aspect_ratio) > 0.01f) {
+      if (current_aspect_ratio > target_aspect_ratio) {
         // Current ROI is too wide, need to add height padding
         int new_height = static_cast<int>(std::round(scaled_roi.width / target_aspect_ratio));
         int height_diff = new_height - scaled_roi.height;
         adjusted_roi.y -= height_diff / 2;
         adjusted_roi.height = new_height;
-      }
-      else
-      {
+      } else {
         // Current ROI is too tall, need to add width padding
         int new_width = static_cast<int>(std::round(scaled_roi.height * target_aspect_ratio));
         int width_diff = new_width - scaled_roi.width;
@@ -1182,18 +1078,19 @@ public:
         adjusted_roi.width = new_width;
       }
 
-      RCLCPP_DEBUG(logger_, "Adjusted ROI from %dx%d (AR: %.3f) to %dx%d (AR: %.3f)", scaled_roi.width,
-                   scaled_roi.height, current_aspect_ratio, adjusted_roi.width, adjusted_roi.height,
-                   static_cast<float>(adjusted_roi.width) / adjusted_roi.height);
-      RCLCPP_DEBUG(logger_, "Adjusted ROI: x=%d, y=%d, width=%d, height=%d", adjusted_roi.x, adjusted_roi.y,
-                   adjusted_roi.width, adjusted_roi.height);
+      RCLCPP_DEBUG(
+        logger_, "Adjusted ROI from %dx%d (AR: %.3f) to %dx%d (AR: %.3f)", scaled_roi.width,
+        scaled_roi.height, current_aspect_ratio, adjusted_roi.width, adjusted_roi.height,
+        static_cast<float>(adjusted_roi.width) / adjusted_roi.height);
+      RCLCPP_DEBUG(
+        logger_, "Adjusted ROI: x=%d, y=%d, width=%d, height=%d", adjusted_roi.x, adjusted_roi.y,
+        adjusted_roi.width, adjusted_roi.height);
     }
 
     // Step 3: Check if adjusted_roi is fully inside the image bounds
     bool sw_crop = false;
     cv::Rect image_bounds(0, 0, working_image.cols, working_image.rows);
-    if ((adjusted_roi & image_bounds) != adjusted_roi)
-    {
+    if ((adjusted_roi & image_bounds) != adjusted_roi) {
       sw_crop = true;
       RCLCPP_DEBUG(logger_, "Adjusted ROI is outside image bounds, S/W cropping needed");
     }
@@ -1201,16 +1098,15 @@ public:
     // If the adjusted ROI is outside the image bounds, we need to s/w crop it
     // otherwise we can use the original image with further h/w crop
     cv::Mat result;
-    if (sw_crop)
-    {
+    if (sw_crop) {
       // Create a result image with the same size as adjusted_roi
-      result = cv::Mat(adjusted_roi.height, adjusted_roi.width, working_image.type(), cv::Scalar(0));
+      result =
+        cv::Mat(adjusted_roi.height, adjusted_roi.width, working_image.type(), cv::Scalar(0));
 
       // Calculate the intersection between adjusted_roi and the image bounds
       cv::Rect intersection = adjusted_roi & image_bounds;
 
-      if (intersection.area() > 0)
-      {
+      if (intersection.area() > 0) {
         // Extract the overlapping part from the original image
         cv::Mat overlap_content = working_image(intersection).clone();
 
@@ -1220,35 +1116,31 @@ public:
         int dest_y = intersection.y - adjusted_roi.y;
 
         // Copy the overlapped content to the corresponding position in result
-        cv::Mat roi_in_result(result, cv::Rect(dest_x, dest_y, intersection.width, intersection.height));
+        cv::Mat roi_in_result(
+          result, cv::Rect(dest_x, dest_y, intersection.width, intersection.height));
         overlap_content.copyTo(roi_in_result);
       }
-    }
-    else
-    {
+    } else {
       // No padding needed, use the working image
       result = working_image;
     }
 
     float roi_adjustment_scale = static_cast<float>(shape_info_.input_width()) / adjusted_roi.width;
-    return std::make_tuple(result, original_image_scale, adjusted_roi, roi_adjustment_scale, sw_crop);
+    return std::make_tuple(
+      result, original_image_scale, adjusted_roi, roi_adjustment_scale, sw_crop);
   }
 };
 
-BaseModel::BaseModel() : pimpl_(std::make_unique<Impl>())
-{
-}
+BaseModel::BaseModel() : pimpl_(std::make_unique<Impl>()) {}
 
 BaseModel::~BaseModel() = default;
 
-bool BaseModel::load(const std::string& model_path)
+bool BaseModel::load(const std::string & model_path)
 {
   std::string path_to_use = model_path;
-  if (path_to_use.empty())
-  {
+  if (path_to_use.empty()) {
     path_to_use = get_default_model_path();
-    if (path_to_use.empty())
-    {
+    if (path_to_use.empty()) {
       RCLCPP_ERROR(get_logger(), "No model path provided and no default path available");
       return false;
     }
@@ -1256,131 +1148,131 @@ bool BaseModel::load(const std::string& model_path)
 
   bool load_success = pimpl_->load_model(path_to_use);
 
-  if (load_success && !pimpl_->shape_info_.input_shape.empty())
-  {
+  if (load_success && !pimpl_->shape_info_.input_shape.empty()) {
     extract_model_specific_shapes(pimpl_->shape_info_);
   }
 
   return load_success;
 }
 
-bool BaseModel::is_loaded() const
-{
-  return pimpl_->drpai_model_loaded_;
-}
+bool BaseModel::is_loaded() const { return pimpl_->drpai_model_loaded_; }
 
-const ModelShapeInfo& BaseModel::get_shape_info() const
-{
-  return pimpl_->shape_info_;
-}
+const ModelShapeInfo & BaseModel::get_shape_info() const { return pimpl_->shape_info_; }
 
-std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput& input)
+std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
 {
-  if (!pimpl_->drpai_model_loaded_)
-  {
+  if (!pimpl_->drpai_model_loaded_) {
     RCLCPP_ERROR(get_logger(), "Model not loaded");
     return nullptr;
   }
 
   // Validate input
-  if (input.original_image.empty())
-  {
+  if (input.original_image.empty()) {
     RCLCPP_ERROR(get_logger(), "Empty input image");
     return nullptr;
   }
 
   // Validate ROI bounds
-  cv::Rect safe_roi = input.roi & cv::Rect(0, 0, input.original_image.cols, input.original_image.rows);
-  if (safe_roi.area() <= 0)
-  {
-    RCLCPP_ERROR(get_logger(), "Invalid ROI: [x=%d, y=%d, width=%d, height=%d]", input.roi.x, input.roi.y,
-                 input.roi.width, input.roi.height);
+  cv::Rect safe_roi =
+    input.roi & cv::Rect(0, 0, input.original_image.cols, input.original_image.rows);
+  if (safe_roi.area() <= 0) {
+    RCLCPP_ERROR(
+      get_logger(), "Invalid ROI: [x=%d, y=%d, width=%d, height=%d]", input.roi.x, input.roi.y,
+      input.roi.width, input.roi.height);
     return nullptr;
   }
 
   // preprocess the input image
   cv::Mat processed = this->preprocess(input);
-  if (processed.empty())
-  {
+  if (processed.empty()) {
     RCLCPP_ERROR(get_logger(), "Preprocessing failed, returning empty tensor");
     return nullptr;
   }
 
   // Re-calculate the transformation in case of software preprocessing
-  if (!pimpl_->transform_params_.processed)
-  {
+  if (!pimpl_->transform_params_.processed) {
     pimpl_->transform_params_ = Impl::TransformationParams();
-    pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
+    pimpl_->transform_params_.original_size =
+      cv::Size(input.original_image.cols, input.original_image.rows);
     pimpl_->transform_params_.original_roi = input.roi;
     cv::Mat roi_img = input.original_image(input.roi);
-    auto [letterboxed, scale, padding] =
-        letterbox(roi_img, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
-                  cv::Scalar(0, 0, 0), true, false);
+    auto [letterboxed, scale, padding] = letterbox(
+      roi_img, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
+      cv::Scalar(0, 0, 0), true, false);
     pimpl_->transform_params_.preprocessed_roi_scale = scale;
     pimpl_->transform_params_.preprocessed_roi_padding = padding;
     pimpl_->transform_params_.processed = true;
     pimpl_->transform_params_.sw_preprocess = true;
-    RCLCPP_DEBUG(get_logger(), "Re-calculated transformation parameters for software preprocessing");
+    RCLCPP_DEBUG(
+      get_logger(), "Re-calculated transformation parameters for software preprocessing");
   }
 
   // Output transformation parameters
   RCLCPP_DEBUG(get_logger(), "-------- Transformation parameters --------");
-  RCLCPP_DEBUG(get_logger(), "Original size: %dx%d", pimpl_->transform_params_.original_size.width,
-               pimpl_->transform_params_.original_size.height);
-  RCLCPP_DEBUG(get_logger(), "Original ROI: x=%d, y=%d, w=%d, h=%d ", pimpl_->transform_params_.original_roi.x,
-               pimpl_->transform_params_.original_roi.y, pimpl_->transform_params_.original_roi.width,
-               pimpl_->transform_params_.original_roi.height);
+  RCLCPP_DEBUG(
+    get_logger(), "Original size: %dx%d", pimpl_->transform_params_.original_size.width,
+    pimpl_->transform_params_.original_size.height);
+  RCLCPP_DEBUG(
+    get_logger(), "Original ROI: x=%d, y=%d, w=%d, h=%d ", pimpl_->transform_params_.original_roi.x,
+    pimpl_->transform_params_.original_roi.y, pimpl_->transform_params_.original_roi.width,
+    pimpl_->transform_params_.original_roi.height);
   RCLCPP_DEBUG(get_logger(), "Original scale: %f", pimpl_->transform_params_.original_scale);
-  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI: x=%d, y=%d, w=%d, h=%d ", pimpl_->transform_params_.preprocessed_roi.x,
-               pimpl_->transform_params_.preprocessed_roi.y, pimpl_->transform_params_.preprocessed_roi.width,
-               pimpl_->transform_params_.preprocessed_roi.height);
-  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI scale: %f", pimpl_->transform_params_.preprocessed_roi_scale);
-  RCLCPP_DEBUG(get_logger(), "Preprocessed ROI padding: x=%d, y=%d, w=%d, h=%d",
-               pimpl_->transform_params_.preprocessed_roi_padding.x,
-               pimpl_->transform_params_.preprocessed_roi_padding.y,
-               pimpl_->transform_params_.preprocessed_roi_padding.width,
-               pimpl_->transform_params_.preprocessed_roi_padding.height);
-  RCLCPP_DEBUG(get_logger(), "Software crop: %s", pimpl_->transform_params_.sw_crop ? "true" : "false");
-  RCLCPP_DEBUG(get_logger(), "Software preprocessing: %s", pimpl_->transform_params_.sw_preprocess ? "true" : "false");
+  RCLCPP_DEBUG(
+    get_logger(), "Preprocessed ROI: x=%d, y=%d, w=%d, h=%d ",
+    pimpl_->transform_params_.preprocessed_roi.x, pimpl_->transform_params_.preprocessed_roi.y,
+    pimpl_->transform_params_.preprocessed_roi.width,
+    pimpl_->transform_params_.preprocessed_roi.height);
+  RCLCPP_DEBUG(
+    get_logger(), "Preprocessed ROI scale: %f", pimpl_->transform_params_.preprocessed_roi_scale);
+  RCLCPP_DEBUG(
+    get_logger(), "Preprocessed ROI padding: x=%d, y=%d, w=%d, h=%d",
+    pimpl_->transform_params_.preprocessed_roi_padding.x,
+    pimpl_->transform_params_.preprocessed_roi_padding.y,
+    pimpl_->transform_params_.preprocessed_roi_padding.width,
+    pimpl_->transform_params_.preprocessed_roi_padding.height);
+  RCLCPP_DEBUG(
+    get_logger(), "Software crop: %s", pimpl_->transform_params_.sw_crop ? "true" : "false");
+  RCLCPP_DEBUG(
+    get_logger(), "Software preprocessing: %s",
+    pimpl_->transform_params_.sw_preprocess ? "true" : "false");
   RCLCPP_DEBUG(get_logger(), "------------------------------------------");
 
   // Output first 256 input tensor values
-  RCLCPP_DEBUG(get_logger(), "Input tensor values: %s",
-               [&processed]() {
-                 std::string values = "";
-                 const int max_values = 64;
-                 const float* tensor_data = processed.ptr<float>();
-                 // Cast both to the same type (size_t) for std::min
-                 for (size_t i = 0; i < std::min(static_cast<size_t>(max_values), processed.total()); i++)
-                 {
-                   values += std::to_string(tensor_data[i]);
-                   if (i < std::min(static_cast<size_t>(max_values), processed.total()) - 1)
-                     values += ", ";
-                 }
-                 return values;
-               }()
-                   .c_str());
+  RCLCPP_DEBUG(
+    get_logger(), "Input tensor values: %s",
+    [&processed]() {
+      std::string values = "";
+      const int max_values = 64;
+      const float * tensor_data = processed.ptr<float>();
+      // Cast both to the same type (size_t) for std::min
+      for (size_t i = 0; i < std::min(static_cast<size_t>(max_values), processed.total()); i++) {
+        values += std::to_string(tensor_data[i]);
+        if (i < std::min(static_cast<size_t>(max_values), processed.total()) - 1) values += ", ";
+      }
+      return values;
+    }()
+      .c_str());
 
   auto output_tensors = this->inference(processed);
 
   // Output first 256 output tensor values
-  for (size_t i = 0; i < output_tensors.size(); i++)
-  {
-    RCLCPP_DEBUG(get_logger(), "Output tensor %zu values: %s", i,
-                 [&output_tensors, i]() {
-                   std::string values = "";
-                   const int max_values = 64;
-                   const float* tensor_data = output_tensors[i].ptr<float>();
-                   // Cast both to the same type (size_t) for std::min
-                   for (size_t j = 0; j < std::min(static_cast<size_t>(max_values), output_tensors[i].total()); j++)
-                   {
-                     values += std::to_string(tensor_data[j]);
-                     if (j < std::min(static_cast<size_t>(max_values), output_tensors[i].total()) - 1)
-                       values += ", ";
-                   }
-                   return values;
-                 }()
-                     .c_str());
+  for (size_t i = 0; i < output_tensors.size(); i++) {
+    RCLCPP_DEBUG(
+      get_logger(), "Output tensor %zu values: %s", i,
+      [&output_tensors, i]() {
+        std::string values = "";
+        const int max_values = 64;
+        const float * tensor_data = output_tensors[i].ptr<float>();
+        // Cast both to the same type (size_t) for std::min
+        for (size_t j = 0; j < std::min(static_cast<size_t>(max_values), output_tensors[i].total());
+             j++) {
+          values += std::to_string(tensor_data[j]);
+          if (j < std::min(static_cast<size_t>(max_values), output_tensors[i].total()) - 1)
+            values += ", ";
+        }
+        return values;
+      }()
+        .c_str());
   }
 
   return this->postprocess(output_tensors);
@@ -1393,28 +1285,28 @@ std::string BaseModel::get_default_model_path() const
   return "";
 }
 
-void BaseModel::extract_model_specific_shapes(const ModelShapeInfo& /* shape_info */)
+void BaseModel::extract_model_specific_shapes(const ModelShapeInfo & /* shape_info */)
 {
   // Empty implementation
   // Parameter is intentionally unused in the base class
   // Derived classes may override this method to use the shape information
 }
 
-cv::Mat BaseModel::preprocess(const ModelInput& input)
+cv::Mat BaseModel::preprocess(const ModelInput & input)
 {
   cv::Mat preprocessed;
 
-  if (pimpl_->drpai_preprocess_loaded_)
-  {
+  if (pimpl_->drpai_preprocess_loaded_) {
     // Adjust the input image to match the expected dimensions
-    auto [adjusted_img, original_img_scale, adjusted_roi, roi_scale, sw_crop] =
-        pimpl_->adjust_roi(input.original_image, input.roi,
-                           static_cast<float>(pimpl_->shape_info_.input_width()) / pimpl_->shape_info_.input_height());
+    auto [adjusted_img, original_img_scale, adjusted_roi, roi_scale, sw_crop] = pimpl_->adjust_roi(
+      input.original_image, input.roi,
+      static_cast<float>(pimpl_->shape_info_.input_width()) / pimpl_->shape_info_.input_height());
     preprocessed = adjusted_img;
 
     // Store the transformation parameters
     pimpl_->transform_params_ = Impl::TransformationParams();
-    pimpl_->transform_params_.original_size = cv::Size(input.original_image.cols, input.original_image.rows);
+    pimpl_->transform_params_.original_size =
+      cv::Size(input.original_image.cols, input.original_image.rows);
     pimpl_->transform_params_.original_roi = input.roi;
     pimpl_->transform_params_.original_scale = original_img_scale;
     pimpl_->transform_params_.preprocessed_roi = adjusted_roi;
@@ -1423,7 +1315,7 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     pimpl_->transform_params_.processed = true;
 
     // Copy the input image for DRPAI preprocessing to DMA buffer
-    auto& dma_buffer = pimpl_->drpai_buffer_;
+    auto & dma_buffer = pimpl_->drpai_buffer_;
     memcpy(dma_buffer->memory, preprocessed.ptr(), preprocessed.total() * preprocessed.elemSize());
     pimpl_->flush_dma_buffer(dma_buffer);
 
@@ -1431,23 +1323,20 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
     pimpl_->update_preprocess_drp_param();
 
     // Hardware-accelerated preprocessing using DRPAI
-    void* output_data;
+    void * output_data;
     uint32_t output_size;
     s_preproc_param_t in_param;
     in_param.pre_in_addr = dma_buffer->physical_address;
-    if (pimpl_->pre_runtime_->Pre(&in_param, &output_data, &output_size) > 0)
-    {
-      RCLCPP_WARN(get_logger(), "Hardware preprocessing failed, falling back to model-specific software preprocessing");
+    if (pimpl_->pre_runtime_->Pre(&in_param, &output_data, &output_size) > 0) {
+      RCLCPP_WARN(
+        get_logger(),
+        "Hardware preprocessing failed, falling back to model-specific software preprocessing");
       preprocessed = fallback_preprocess(input);
       pimpl_->transform_params_.processed = false;
-    }
-    else
-    {
+    } else {
       preprocessed = cv::Mat(1, output_size / sizeof(float), CV_32F, output_data);
     }
-  }
-  else
-  {
+  } else {
     // Fallback to model-specific software preprocessing
     RCLCPP_DEBUG(get_logger(), "No hardware preprocessing available, using software preprocessing");
     preprocessed = fallback_preprocess(input);
@@ -1457,12 +1346,12 @@ cv::Mat BaseModel::preprocess(const ModelInput& input)
   return preprocessed;
 }
 
-cv::Mat BaseModel::fallback_preprocess(const ModelInput& input)
+cv::Mat BaseModel::fallback_preprocess(const ModelInput & input)
 {
   return software_preprocess(input);
 }
 
-cv::Mat BaseModel::software_preprocess(const ModelInput& input, bool imagenet_preprocess)
+cv::Mat BaseModel::software_preprocess(const ModelInput & input, bool imagenet_preprocess)
 {
   // Extract the ROI
   cv::Mat img = input.original_image(input.roi).clone();
@@ -1475,13 +1364,9 @@ cv::Mat BaseModel::software_preprocess(const ModelInput& input, bool imagenet_pr
     cv::Mat bgr_img;
     cv::cvtColor(img, bgr_img, cv::COLOR_YUV2BGR_YUYV);
     cv::cvtColor(bgr_img, rgb_img, cv::COLOR_BGR2RGB);
-  }
-  else if (img.type() == CV_8UC3)
-  {
+  } else if (img.type() == CV_8UC3) {
     cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
-  }
-  else
-  {
+  } else {
     RCLCPP_ERROR(get_logger(), "Unsupported image format: type=%d", img.type());
     return cv::Mat();
   }
@@ -1493,18 +1378,14 @@ cv::Mat BaseModel::software_preprocess(const ModelInput& input, bool imagenet_pr
   std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size);
 
   // Normalize image
-  if (imagenet_preprocess)
-  {
+  if (imagenet_preprocess) {
     img_resized.convertTo(img_resized, CV_32F, 1.0 / 255.0);
-  }
-  else
-  {
+  } else {
     img_resized.convertTo(img_resized, CV_32F);
   }
   std::vector<cv::Mat> channels(3);
   cv::split(img_resized, channels);
-  if (imagenet_preprocess)
-  {
+  if (imagenet_preprocess) {
     channels[0] = (channels[0] - 0.485f) / 0.229f;  // R
     channels[1] = (channels[1] - 0.456f) / 0.224f;  // G
     channels[2] = (channels[2] - 0.406f) / 0.225f;  // B
@@ -1512,17 +1393,17 @@ cv::Mat BaseModel::software_preprocess(const ModelInput& input, bool imagenet_pr
 
   // Create and fill output tensor (HWC to CHW format)
   cv::Mat preprocessed(1, 3 * target_size.height * target_size.width, CV_32F);
-  float* preprocessed_ptr = preprocessed.ptr<float>();
-  for (int c = 0; c < 3; c++)
-  {
-    memcpy(preprocessed_ptr + c * target_size.height * target_size.width, channels[c].data,
-           target_size.height * target_size.width * sizeof(float));
+  float * preprocessed_ptr = preprocessed.ptr<float>();
+  for (int c = 0; c < 3; c++) {
+    memcpy(
+      preprocessed_ptr + c * target_size.height * target_size.width, channels[c].data,
+      target_size.height * target_size.width * sizeof(float));
   }
 
   return preprocessed;
 }
 
-std::vector<cv::Mat> BaseModel::inference(const cv::Mat& processed)
+std::vector<cv::Mat> BaseModel::inference(const cv::Mat & processed)
 {
   pimpl_->drp_runtime_->SetInput(0, processed.ptr<float>());
   pimpl_->drp_runtime_->Run();
@@ -1532,26 +1413,22 @@ std::vector<cv::Mat> BaseModel::inference(const cv::Mat& processed)
   return pimpl_->output_tensors_;
 }
 
-bool BaseModel::is_preprocess_loaded() const
-{
-  return pimpl_->drpai_preprocess_loaded_;
-}
+bool BaseModel::is_preprocess_loaded() const { return pimpl_->drpai_preprocess_loaded_; }
 
-rclcpp::Logger& BaseModel::get_logger() const
-{
-  return pimpl_->logger_;
-}
+rclcpp::Logger & BaseModel::get_logger() const { return pimpl_->logger_; }
 
 // Add the letterbox implementation here, outside of the Impl class
-std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, const cv::Size& new_shape,
-                                                          const cv::Scalar& color, bool center_align, bool do_resize)
+std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(
+  const cv::Mat & im, const cv::Size & new_shape, const cv::Scalar & color, bool center_align,
+  bool do_resize)
 {
   // Current shape [height, width]
   cv::Size shape(im.cols, im.rows);
 
   // Calculate scale ratio (new / old)
-  float r = std::min(static_cast<float>(new_shape.width) / static_cast<float>(shape.width),
-                     static_cast<float>(new_shape.height) / static_cast<float>(shape.height));
+  float r = std::min(
+    static_cast<float>(new_shape.width) / static_cast<float>(shape.width),
+    static_cast<float>(new_shape.height) / static_cast<float>(shape.height));
 
   // Calculate new size while preserving aspect ratio
   int new_unpad_width = static_cast<int>(std::round(shape.width * r));
@@ -1560,8 +1437,7 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
   // Calculate padding
   int top, bottom, left, right;
 
-  if (center_align)
-  {
+  if (center_align) {
     // Center align - distribute padding equally on both sides
     float dw = static_cast<float>(new_shape.width - new_unpad_width) / 2.0f;
     float dh = static_cast<float>(new_shape.height - new_unpad_height) / 2.0f;
@@ -1571,9 +1447,7 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
     bottom = static_cast<int>(std::round(dh + 0.1f));
     left = static_cast<int>(std::round(dw - 0.1f));
     right = static_cast<int>(std::round(dw + 0.1f));
-  }
-  else
-  {
+  } else {
     // Top-left align - all padding goes to the bottom and right
     top = 0;
     left = 0;
@@ -1585,36 +1459,29 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
   cv::Mat result;
 
   // Only perform resize and padding if do_resize is true
-  if (do_resize)
-  {
+  if (do_resize) {
     bool is_yuv422 = (im.type() == CV_8UC2);  // YUV422 is 2 bytes per pixel
 
-    if (is_yuv422)
-    {
+    if (is_yuv422) {
       // For YUV422, we need to ensure width is divisible by 2
       // since one YUV422 macropixel covers two RGB pixels horizontally
-      if (new_unpad_width % 2 != 0)
-      {
+      if (new_unpad_width % 2 != 0) {
         new_unpad_width += 1;  // Make sure width is even
       }
 
       // Resize the YUV422 image directly
       // This works because OpenCV resize treats it as a 2-channel image
-      if (shape.width != new_unpad_width || shape.height != new_unpad_height)
-      {
-        cv::resize(im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
-      }
-      else
-      {
+      if (shape.width != new_unpad_width || shape.height != new_unpad_height) {
+        cv::resize(
+          im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+      } else {
         resized = im;
       }
 
       // Special handling for padding in YUV422
       // Make sure padding dimensions are even for YUV422
-      if (left % 2 != 0)
-        left += 1;
-      if (right % 2 != 0)
-        right += 1;
+      if (left % 2 != 0) left += 1;
+      if (right % 2 != 0) right += 1;
 
       // Create an appropriately sized YUV422 result image with proper padding
       result = cv::Mat(new_shape.height, new_shape.width, CV_8UC2);
@@ -1624,17 +1491,15 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
       cv::Vec2b yuv_color;
 
       // Convert RGB color to YUV (approximate)
-      if (color[0] == color[1] && color[1] == color[2])
-      {
+      if (color[0] == color[1] && color[1] == color[2]) {
         // For grayscale colors (same R=G=B values), Y equals that value, U and V are 128
         yuv_color[0] = static_cast<uchar>(color[0]);  // Y component
         yuv_color[1] = 128;                           // U component (for grayscale)
-      }
-      else
-      {
+      } else {
         // Rough approximation for color conversion - better than nothing
         // This is a simplified RGB to YUV conversion
-        yuv_color[0] = static_cast<uchar>(0.299 * color[2] + 0.587 * color[1] + 0.114 * color[0]);  // Y
+        yuv_color[0] =
+          static_cast<uchar>(0.299 * color[2] + 0.587 * color[1] + 0.114 * color[0]);  // Y
         yuv_color[1] = 128;  // U/V at middle value
       }
 
@@ -1643,17 +1508,13 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
       // Copy the resized image into the correctly positioned region of the result
       cv::Mat roi(result, cv::Rect(left, top, resized.cols, resized.rows));
       resized.copyTo(roi);
-    }
-    else
-    {
+    } else {
       // Normal processing for other formats
       // Resize only if necessary
-      if (shape.width != new_unpad_width || shape.height != new_unpad_height)
-      {
-        cv::resize(im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
-      }
-      else
-      {
+      if (shape.width != new_unpad_width || shape.height != new_unpad_height) {
+        cv::resize(
+          im, resized, cv::Size(new_unpad_width, new_unpad_height), 0, 0, cv::INTER_LINEAR);
+      } else {
         // Just use a reference to avoid copy
         resized = im;
       }
@@ -1661,9 +1522,7 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
       // Add border padding
       cv::copyMakeBorder(resized, result, top, bottom, left, right, cv::BORDER_CONSTANT, color);
     }
-  }
-  else
-  {
+  } else {
     // If we're not resizing, just return an empty matrix
     result = cv::Mat();
   }
@@ -1672,20 +1531,19 @@ std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(const cv::Mat& im, con
   return std::make_tuple(result, r, cv::Rect(left, top, right, bottom));
 }
 
-cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f& point)
+cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f & point)
 {
-  const auto& params = pimpl_->transform_params_;
+  const auto & params = pimpl_->transform_params_;
 
-  if (!params.processed)
-  {
-    RCLCPP_WARN(get_logger(), "Transformation parameters not initialized, coordinates may be incorrect");
+  if (!params.processed) {
+    RCLCPP_WARN(
+      get_logger(), "Transformation parameters not initialized, coordinates may be incorrect");
     return point;
   }
 
   cv::Point2f mapped_point = point;
 
-  if (params.sw_preprocess)
-  {
+  if (params.sw_preprocess) {
     // Step 1: Remove padding applied during inference
     mapped_point.x -= params.preprocessed_roi_padding.x;
     mapped_point.y -= params.preprocessed_roi_padding.y;
@@ -1697,9 +1555,7 @@ cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f& point)
     // Step 3: Map back to original image coordinates considering ROI
     mapped_point.x += params.original_roi.x;
     mapped_point.y += params.original_roi.y;
-  }
-  else
-  {
+  } else {
     // Step 1: Scale back to preprocessed ROI image coordinates
     mapped_point.x /= params.preprocessed_roi_scale;
     mapped_point.y /= params.preprocessed_roi_scale;
@@ -1714,20 +1570,16 @@ cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f& point)
   }
 
   // Ensure the coordinates are within the original image bounds
-  if (mapped_point.x < 0)
-  {
+  if (mapped_point.x < 0) {
     mapped_point.x = 0;
   }
-  if (mapped_point.y < 0)
-  {
+  if (mapped_point.y < 0) {
     mapped_point.y = 0;
   }
-  if (mapped_point.x >= params.original_size.width)
-  {
+  if (mapped_point.x >= params.original_size.width) {
     mapped_point.x = params.original_size.width - 1;
   }
-  if (mapped_point.y >= params.original_size.height)
-  {
+  if (mapped_point.y >= params.original_size.height) {
     mapped_point.y = params.original_size.height - 1;
   }
 

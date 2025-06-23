@@ -1,9 +1,25 @@
+// ********************************************************************************************************************
+// Copyright [2025] Renesas Electronics Corporation and/or its licensors. All Rights Reserved.
+//
+// The contents of this file (the "contents") are proprietary and confidential to Renesas Electronics Corporation
+// and/or its licensors ("Renesas") and subject to statutory and contractual protections.
+//
+// Unless otherwise expressly agreed in writing between Renesas and you: 1) you may not use, copy, modify, distribute,
+// display, or perform the contents; 2) you may not use any name or mark of Renesas for advertising or publicity
+// purposes or in connection with your use of the contents; 3) RENESAS MAKES NO WARRANTY OR REPRESENTATIONS ABOUT THE
+// SUITABILITY OF THE CONTENTS FOR ANY PURPOSE; THE CONTENTS ARE PROVIDED "AS IS" WITHOUT ANY EXPRESS OR IMPLIED
+// WARRANTY, INCLUDING THE IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+// NON-INFRINGEMENT; AND 4) RENESAS SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL, OR CONSEQUENTIAL DAMAGES,
+// INCLUDING DAMAGES RESULTING FROM LOSS OF USE, DATA, OR PROJECTS, WHETHER IN AN ACTION OF CONTRACT OR TORT, ARISING
+// OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE CONTENTS. Third-party contents included in this file may
+// be subject to different terms.
+// ********************************************************************************************************************
 #pragma once
 
 #include <opencv2/opencv.hpp>
-#include <vector>
-#include <string>
 #include <rclcpp/rclcpp.hpp>
+#include <string>
+#include <vector>
 
 namespace rzv_model
 {
@@ -43,10 +59,7 @@ struct ModelShapeInfo
     return input_shape.size() >= 3 ? static_cast<int>(input_shape[2]) : 0;
   }
 
-  int input_width() const
-  {
-    return input_shape.size() >= 4 ? static_cast<int>(input_shape[3]) : 0;
-  }
+  int input_width() const { return input_shape.size() >= 4 ? static_cast<int>(input_shape[3]) : 0; }
 
   int input_channels() const
   {
@@ -59,47 +72,46 @@ class BaseModel
 public:
   explicit BaseModel();
   virtual ~BaseModel();
-  BaseModel(const BaseModel&) = delete;
-  BaseModel& operator=(const BaseModel&) = delete;
+  BaseModel(const BaseModel &) = delete;
+  BaseModel & operator=(const BaseModel &) = delete;
 
-  bool load(const std::string& model_path);
+  bool load(const std::string & model_path);
   bool is_loaded() const;
-  const ModelShapeInfo& get_shape_info() const;
+  const ModelShapeInfo & get_shape_info() const;
 
   template <typename ResultType>
-  std::unique_ptr<ResultType> run(const ModelInput& input)
+  std::unique_ptr<ResultType> run(const ModelInput & input)
   {
     std::unique_ptr<ModelResult> base_result = predict(input);
-    if (!base_result)
-    {
+    if (!base_result) {
       return nullptr;
     }
-    ResultType* typed_result = dynamic_cast<ResultType*>(base_result.get());
-    if (!typed_result)
-    {
+    ResultType * typed_result = dynamic_cast<ResultType *>(base_result.get());
+    if (!typed_result) {
       return nullptr;
     }
-    std::unique_ptr<ResultType> result(static_cast<ResultType*>(base_result.release()));
+    std::unique_ptr<ResultType> result(static_cast<ResultType *>(base_result.release()));
     return result;
   }
 
 protected:
   virtual std::string get_default_model_path() const;
-  virtual void extract_model_specific_shapes(const ModelShapeInfo& shape_info);
+  virtual void extract_model_specific_shapes(const ModelShapeInfo & shape_info);
 
-  virtual cv::Mat preprocess(const ModelInput& input);
-  virtual cv::Mat fallback_preprocess(const ModelInput& input);
-  virtual std::vector<cv::Mat> inference(const cv::Mat& processed);
-  virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat>& output_tensors) = 0;
+  virtual cv::Mat preprocess(const ModelInput & input);
+  virtual cv::Mat fallback_preprocess(const ModelInput & input);
+  virtual std::vector<cv::Mat> inference(const cv::Mat & processed);
+  virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat> & output_tensors) = 0;
 
-  std::unique_ptr<ModelResult> predict(const ModelInput& input);
-  cv::Mat software_preprocess(const ModelInput& input, bool imagenet_preprocess = true);
-  std::tuple<cv::Mat, float, cv::Rect> letterbox(const cv::Mat& im, const cv::Size& new_shape = cv::Size(640, 480),
-                                                 const cv::Scalar& color = cv::Scalar(114, 114, 114),
-                                                 bool center_align = true, bool do_resize = true);
+  std::unique_ptr<ModelResult> predict(const ModelInput & input);
+  cv::Mat software_preprocess(const ModelInput & input, bool imagenet_preprocess = true);
+  std::tuple<cv::Mat, float, cv::Rect> letterbox(
+    const cv::Mat & im, const cv::Size & new_shape = cv::Size(640, 480),
+    const cv::Scalar & color = cv::Scalar(114, 114, 114), bool center_align = true,
+    bool do_resize = true);
   bool is_preprocess_loaded() const;
-  rclcpp::Logger& get_logger() const;
-  cv::Point2f map_coordinates_to_original(const cv::Point2f& point);
+  rclcpp::Logger & get_logger() const;
+  cv::Point2f map_coordinates_to_original(const cv::Point2f & point);
 
 private:
   class Impl;

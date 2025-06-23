@@ -1,7 +1,25 @@
+// ********************************************************************************************************************
+// Copyright [2025] Renesas Electronics Corporation and/or its licensors. All Rights Reserved.
+//
+// The contents of this file (the "contents") are proprietary and confidential to Renesas Electronics Corporation
+// and/or its licensors ("Renesas") and subject to statutory and contractual protections.
+//
+// Unless otherwise expressly agreed in writing between Renesas and you: 1) you may not use, copy, modify, distribute,
+// display, or perform the contents; 2) you may not use any name or mark of Renesas for advertising or publicity
+// purposes or in connection with your use of the contents; 3) RENESAS MAKES NO WARRANTY OR REPRESENTATIONS ABOUT THE
+// SUITABILITY OF THE CONTENTS FOR ANY PURPOSE; THE CONTENTS ARE PROVIDED "AS IS" WITHOUT ANY EXPRESS OR IMPLIED
+// WARRANTY, INCLUDING THE IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+// NON-INFRINGEMENT; AND 4) RENESAS SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL, OR CONSEQUENTIAL DAMAGES,
+// INCLUDING DAMAGES RESULTING FROM LOSS OF USE, DATA, OR PROJECTS, WHETHER IN AN ACTION OF CONTRACT OR TORT, ARISING
+// OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE CONTENTS. Third-party contents included in this file may
+// be subject to different terms.
+// ********************************************************************************************************************
 #include "rzv_model/yolox_model.hpp"
-#include "rzv_model/utils.hpp"
-#include <cmath>
+
 #include <algorithm>
+#include <cmath>
+
+#include "rzv_model/utils.hpp"
 
 namespace rzv_model
 {
@@ -20,12 +38,12 @@ YoloxModel::YoloxModel() : BaseModel(), pimpl_(std::make_unique<Impl>())
   RCLCPP_INFO(get_logger(), "YOLOX model instance created with default settings");
 
   // Default class names (can be overridden with set_class_names)
-  pimpl_->class_names = { "empty" };
+  pimpl_->class_names = {"empty"};
 }
 
 YoloxModel::~YoloxModel() = default;
 
-void YoloxModel::set_class_names(const std::vector<std::string>& class_names)
+void YoloxModel::set_class_names(const std::vector<std::string> & class_names)
 {
   pimpl_->class_names = class_names;
   pimpl_->num_classes = static_cast<int>(class_names.size());
@@ -34,56 +52,40 @@ void YoloxModel::set_class_names(const std::vector<std::string>& class_names)
 
 void YoloxModel::set_confidence_threshold(float threshold)
 {
-  if (threshold >= 0.0f && threshold <= 1.0f)
-  {
+  if (threshold >= 0.0f && threshold <= 1.0f) {
     pimpl_->conf_threshold = threshold;
     RCLCPP_INFO(get_logger(), "Set confidence threshold to %.2f", threshold);
-  }
-  else
-  {
-    RCLCPP_WARN(get_logger(), "Invalid confidence threshold: %.2f (must be between 0.0 and 1.0)", threshold);
+  } else {
+    RCLCPP_WARN(
+      get_logger(), "Invalid confidence threshold: %.2f (must be between 0.0 and 1.0)", threshold);
   }
 }
 
 void YoloxModel::set_iou_threshold(float threshold)
 {
-  if (threshold >= 0.0f && threshold <= 1.0f)
-  {
+  if (threshold >= 0.0f && threshold <= 1.0f) {
     pimpl_->iou_threshold = threshold;
     RCLCPP_INFO(get_logger(), "Set IoU threshold to %.2f", threshold);
+  } else {
+    RCLCPP_WARN(
+      get_logger(), "Invalid IoU threshold: %.2f (must be between 0.0 and 1.0)", threshold);
   }
-  else
-  {
-    RCLCPP_WARN(get_logger(), "Invalid IoU threshold: %.2f (must be between 0.0 and 1.0)", threshold);
-  }
 }
 
-float YoloxModel::get_confidence_threshold() const
-{
-  return pimpl_->conf_threshold;
-}
+float YoloxModel::get_confidence_threshold() const { return pimpl_->conf_threshold; }
 
-float YoloxModel::get_iou_threshold() const
-{
-  return pimpl_->iou_threshold;
-}
+float YoloxModel::get_iou_threshold() const { return pimpl_->iou_threshold; }
 
-const std::vector<std::string>& YoloxModel::get_class_names() const
-{
-  return pimpl_->class_names;
-}
+const std::vector<std::string> & YoloxModel::get_class_names() const { return pimpl_->class_names; }
 
-cv::Mat YoloxModel::preprocess(const ModelInput& input)
-{
-  return BaseModel::preprocess(input);
-}
+cv::Mat YoloxModel::preprocess(const ModelInput & input) { return BaseModel::preprocess(input); }
 
-cv::Mat YoloxModel::fallback_preprocess(const ModelInput& input)
+cv::Mat YoloxModel::fallback_preprocess(const ModelInput & input)
 {
   return BaseModel::software_preprocess(input, false);
 }
 
-std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>& output_tensors)
+std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat> & output_tensors)
 {
   // YOLOX output explanation:
   // - Format: Multi-scale Feature Maps (FPN) with shape [1, 25, H, W]
@@ -96,8 +98,7 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
 
   auto result = std::make_unique<YOLOXDetectionResult>();
 
-  if (output_tensors.empty())
-  {
+  if (output_tensors.empty()) {
     RCLCPP_ERROR(get_logger(), "Empty output from YOLOX model");
     return result;
   }
@@ -114,46 +115,42 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
   int num_classes = pimpl_->num_classes;
 
   // Process each of the output tensors (from different FPN levels)
-  for (size_t tensor_idx = 0; tensor_idx < output_tensors.size(); ++tensor_idx)
-  {
-    const cv::Mat& tensor = output_tensors[tensor_idx];
+  for (size_t tensor_idx = 0; tensor_idx < output_tensors.size(); ++tensor_idx) {
+    const cv::Mat & tensor = output_tensors[tensor_idx];
 
-    if (tensor.empty())
-    {
+    if (tensor.empty()) {
       RCLCPP_WARN(get_logger(), "Empty tensor at index %zu", tensor_idx);
       continue;
     }
 
     // For the YOLOX FPN outputs with shape [1, 25, H, W]
-    if (tensor.dims == 4 && tensor.size[0] == 1)
-    {
+    if (tensor.dims == 4 && tensor.size[0] == 1) {
       int channels = tensor.size[1];  // Should be num_classes + 5 (4 for bbox, 1 for obj conf)
       int height = tensor.size[2];
       int width = tensor.size[3];
 
-      RCLCPP_DEBUG(get_logger(), "Processing tensor %zu with shape [%d, %d, %d, %d]", tensor_idx, tensor.size[0],
-                   channels, height, width);
+      RCLCPP_DEBUG(
+        get_logger(), "Processing tensor %zu with shape [%d, %d, %d, %d]", tensor_idx,
+        tensor.size[0], channels, height, width);
 
       // Each grid cell predicts one object
       float stride = (float)input_w / width;  // Assuming square input
 
       // Create a properly structured Mat view for each channel
       std::vector<cv::Mat> channel_mats(channels);
-      for (int c = 0; c < channels; ++c)
-      {
-        size_t channel_offset = static_cast<size_t>(c) * static_cast<size_t>(height) * static_cast<size_t>(width);
-        channel_mats[c] = cv::Mat(height, width, CV_32F, const_cast<float*>(tensor.ptr<float>()) + channel_offset);
+      for (int c = 0; c < channels; ++c) {
+        size_t channel_offset =
+          static_cast<size_t>(c) * static_cast<size_t>(height) * static_cast<size_t>(width);
+        channel_mats[c] =
+          cv::Mat(height, width, CV_32F, const_cast<float *>(tensor.ptr<float>()) + channel_offset);
       }
 
       // For each grid cell
-      for (int h = 0; h < height; ++h)
-      {
-        for (int w = 0; w < width; ++w)
-        {
+      for (int h = 0; h < height; ++h) {
+        for (int w = 0; w < width; ++w) {
           // Check objectness confidence
           float obj_conf = channel_mats[4].at<float>(h, w);
-          if (obj_conf < pimpl_->conf_threshold)
-          {
+          if (obj_conf < pimpl_->conf_threshold) {
             continue;
           }
 
@@ -161,11 +158,9 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
           float max_class_conf = 0.0f;
           int max_class_id = -1;
 
-          for (int c = 0; c < num_classes; ++c)
-          {
+          for (int c = 0; c < num_classes; ++c) {
             float class_conf = channel_mats[5 + c].at<float>(h, w);
-            if (class_conf > max_class_conf)
-            {
+            if (class_conf > max_class_conf) {
               max_class_conf = class_conf;
               max_class_id = c;
             }
@@ -173,8 +168,7 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
 
           // Skip if no class is confident enough or combined confidence is too low
           float confidence = obj_conf * max_class_conf;
-          if (max_class_id == -1 || confidence < pimpl_->conf_threshold)
-          {
+          if (max_class_id == -1 || confidence < pimpl_->conf_threshold) {
             continue;
           }
 
@@ -189,8 +183,7 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
           float y = cy - height_val / 2.0f;
 
           // Filter out small boxes (moved from post-NMS processing)
-          if (width_val < 5.0f || height_val < 5.0f)
-          {
+          if (width_val < 5.0f || height_val < 5.0f) {
             continue;
           }
 
@@ -200,33 +193,28 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
 
           // Get class name
           std::string class_name;
-          if (max_class_id >= 0 && max_class_id < static_cast<int>(pimpl_->class_names.size()))
-          {
+          if (max_class_id >= 0 && max_class_id < static_cast<int>(pimpl_->class_names.size())) {
             class_name = pimpl_->class_names[max_class_id];
-          }
-          else
-          {
+          } else {
             class_name = "class_" + std::to_string(max_class_id);
           }
           class_names.push_back(class_name);
         }
       }
-    }
-    else
-    {
-      RCLCPP_WARN(get_logger(), "Unexpected tensor format at index %zu. Dims: %d", tensor_idx, tensor.dims);
+    } else {
+      RCLCPP_WARN(
+        get_logger(), "Unexpected tensor format at index %zu. Dims: %d", tensor_idx, tensor.dims);
     }
   }
 
   // Apply Non-Maximum Suppression
-  std::vector<int> indices =
-      Utils::non_maximum_suppression(bboxes, confidences, pimpl_->conf_threshold, pimpl_->iou_threshold);
+  std::vector<int> indices = Utils::non_maximum_suppression(
+    bboxes, confidences, pimpl_->conf_threshold, pimpl_->iou_threshold);
   RCLCPP_DEBUG(get_logger(), "NMS returned %zu indices", indices.size());
 
   // Process the kept detections
   float best_score = 0.0f;
-  for (int idx : indices)
-  {
+  for (int idx : indices) {
     // Convert detection to original image space
     float x1 = bboxes[idx].x;
     float y1 = bboxes[idx].y;
@@ -243,8 +231,9 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
 
     // Create final detection
     YOLOXDetection detection;
-    detection.bbox = cv::Rect(static_cast<int>(std::round(top_left.x)), static_cast<int>(std::round(top_left.y)),
-                              static_cast<int>(std::round(box_w)), static_cast<int>(std::round(box_h)));
+    detection.bbox = cv::Rect(
+      static_cast<int>(std::round(top_left.x)), static_cast<int>(std::round(top_left.y)),
+      static_cast<int>(std::round(box_w)), static_cast<int>(std::round(box_h)));
     detection.class_id = class_ids[idx];
     detection.confidence = confidences[idx];
     detection.class_name = class_names[idx];
@@ -253,15 +242,16 @@ std::unique_ptr<ModelResult> YoloxModel::postprocess(const std::vector<cv::Mat>&
     result->detections.push_back(detection);
     best_score = std::max(best_score, detection.confidence);
 
-    RCLCPP_DEBUG(get_logger(), "Final detection: %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
-                 detection.bbox.x, detection.bbox.y, detection.bbox.width, detection.bbox.height, detection.confidence);
+    RCLCPP_DEBUG(
+      get_logger(), "Final detection: %s at: %d, %d, %d, %d with score %0.2f",
+      detection.class_name.c_str(), detection.bbox.x, detection.bbox.y, detection.bbox.width,
+      detection.bbox.height, detection.confidence);
   }
 
   // Set highest confidence as overall score
   result->score = indices.empty() ? 0.0f : best_score;
 
-  if (indices.empty())
-  {
+  if (indices.empty()) {
     RCLCPP_DEBUG(get_logger(), "No detections passed NMS");
   }
 
