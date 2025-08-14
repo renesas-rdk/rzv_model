@@ -22,7 +22,12 @@
 
 #include "rzv_model/base_model.hpp"
 
+/* Number of DFL channel (default:16) */
 #define REG_MAX 16
+// Tuning of sigmoid timing for acceleration of CPU DFL and post processing.
+//    n = 0: Do sigmoid in DFL (Original implementation)
+//    n = 1: Skip sigmoid in DFL and do sigmoid after argmax in post processing. (Reduce the sigmoid time to 1/(NUM_CLASS))
+//    n = 2: Skip sigmoid in DFL and do sigmoid after threshold processing in post processing. (Reduce the sigmoid time to the number of the detected bounding box before NMS.)
 #define CPU_DFL_SIGMOID_SKIP (2)
 
 namespace rzv_model
@@ -62,7 +67,7 @@ public:
   //
   // 2. Alternatively, if you're working with the base class:
   //    auto base_result = model->run(input);
-  //    auto typed_result = dynamic_cast<rzv_model::YOLO8DetectionResult*>(base_result.get());
+  //    auto typed_result = dynamic_cast<rzv_model::YOLOv8DetectionResult*>(base_result.get());
 
 protected:
   cv::Mat preprocess(const ModelInput & input) override;
@@ -77,7 +82,7 @@ protected:
     std::vector<cv::Mat> & prediction_tensors, std::vector<cv::Mat> & dfl_tensors,
     float * output_buf, int num_classes);
 
-  // === Box Processing Functions ===
+  // Box Processing Functions
   void filter_boxes_nms(std::vector<YOLOv8Detection> & det, int32_t size, float th_nms);
   float overlap(float x1, float w1, float x2, float w2);
   float box_intersection(cv::Rect2f a, cv::Rect2f b);
@@ -89,7 +94,7 @@ private:
   class Impl;
   std::unique_ptr<Impl> pimpl_;
   std::unique_ptr<DFL> DFL_;
-  constexpr static size_t num_grids[3] = {80, 40, 20};
+  constexpr static size_t num_grids[3] = {80, 40, 20}; // Output feature map sizes (width/height) for YOLOv8: 80×80, 40×40, 20×20
   const static size_t num_grid_points =
     num_grids[0] * num_grids[0] + num_grids[1] * num_grids[1] + num_grids[2] * num_grids[2];
   constexpr static size_t num_80_out = num_grids[0] * num_grids[0];
@@ -100,7 +105,6 @@ private:
 class Yolov8Model::DFL
 {
 public:
-  //=== Processing Functions ===
   double sigmoid(double x);
   void dfl_process(const cv::Mat dfl_tensors, float * dfl_all_out);
   void sigmoid_process(const cv::Mat prediction_tensors, float * sigmoid_all_out);
