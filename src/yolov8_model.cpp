@@ -18,10 +18,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <thread>
 
 #include "rzv_model/utils.hpp"
-// #define CPU_DFL_SIGMOID_SKIP (2)
 
 namespace rzv_model
 {
@@ -107,8 +105,7 @@ void Yolov8Model::postprocess_dfl_predictions(
   size_t num_dfl40_out = 64 * num_40_out;
   size_t num_dfl20_out = 64 * num_20_out;
 
-
-  /* DFL and Sigmoid operation */
+  // DFL and Sigmoid operation
   float * dfl_out_80 = new float[num_dfl80_out / 16];
   float * sigmoid_out_80 = new float[num_class80_out];
   float * dfl_out_40 = new float[num_dfl40_out / 16];
@@ -116,7 +113,7 @@ void Yolov8Model::postprocess_dfl_predictions(
   float * dfl_out_20 = new float[num_dfl20_out / 16];
   float * sigmoid_out_20 = new float[num_class20_out];
 
-  //=====Process each of the dfl_tensors====
+  //  Process each of the dfl_tensors
   for (size_t tensor_idx = 0; tensor_idx < dfl_tensors.size(); ++tensor_idx) {
     const cv::Mat & tensor = dfl_tensors[tensor_idx];
     if (tensor.empty()) {
@@ -145,7 +142,7 @@ void Yolov8Model::postprocess_dfl_predictions(
     }
   }
 
-  //=====Process each of the prediction_tensors====
+  // Process each of the prediction_tensors
   for (size_t tensor_idx = 0; tensor_idx < prediction_tensors.size(); ++tensor_idx) {
     const cv::Mat & tensor = prediction_tensors[tensor_idx];
     if (tensor.empty()) {
@@ -170,26 +167,26 @@ void Yolov8Model::postprocess_dfl_predictions(
     }
   }
 
-  //===== Reshape DFL and Sigmoid outputs =====
+  //  Reshape DFL and Sigmoid outputs
   float * dfl_all_out = new float[dfl_c * num_grid_points];
   for (int c = 0; c < dfl_c; c++) {
     int32_t idx = 0;
 
-    /* dfl_out_80 */
+    // dfl_out_80
     for (int i = 0; i < 80; i++) {
       for (int j = 0; j < 80; j++) {
         dfl_all_out[c * num_grid_points + idx] = dfl_out_80[c * 80 * 80 + i * 80 + j];
         idx++;
       }
     }
-    /* dfl_out_40 */
+    // dfl_out_40
     for (int i = 0; i < 40; i++) {
       for (int j = 0; j < 40; j++) {
         dfl_all_out[c * num_grid_points + idx] = dfl_out_40[c * 40 * 40 + i * 40 + j];
         idx++;
       }
     }
-    /* dfl_out_20 */
+    // dfl_out_20
     for (int i = 0; i < 20; i++) {
       for (int j = 0; j < 20; j++) {
         dfl_all_out[c * num_grid_points + idx] = dfl_out_20[c * 20 * 20 + i * 20 + j];
@@ -201,26 +198,26 @@ void Yolov8Model::postprocess_dfl_predictions(
   delete[] dfl_out_40;
   delete[] dfl_out_20;
 
-  /* Reshape sigmoid out (80, 8400) */
+  // Reshape sigmoid out (80, 8400)
   float * sigmoid_all_out = new float[num_classes * num_grid_points];
   for (int c = 0; c < num_classes; c++) {
     int32_t idx = 0;
 
-    /* sigmoid_out_80 */
+    // sigmoid_out_80
     for (int i = 0; i < 80; i++) {
       for (int j = 0; j < 80; j++) {
         sigmoid_all_out[c * num_grid_points + idx] = sigmoid_out_80[c * 80 * 80 + i * 80 + j];
         idx++;
       }
     }
-    /* sigmoid_out_40 */
+    // sigmoid_out_40
     for (int i = 0; i < 40; i++) {
       for (int j = 0; j < 40; j++) {
         sigmoid_all_out[c * num_grid_points + idx] = sigmoid_out_40[c * 40 * 40 + i * 40 + j];
         idx++;
       }
     }
-    /* sigmoid_out_20 */
+    // sigmoid_out_20
     for (int i = 0; i < 20; i++) {
       for (int j = 0; j < 20; j++) {
         sigmoid_all_out[c * num_grid_points + idx] = sigmoid_out_20[c * 20 * 20 + i * 20 + j];
@@ -232,14 +229,14 @@ void Yolov8Model::postprocess_dfl_predictions(
   delete[] sigmoid_out_40;
   delete[] sigmoid_out_20;
 
-  /* Concat (numsizes+4, 8400) */
-  /* dfl_all_out */
+  // Concat (numsizes+4, 8400)
+  // dfl_all_out
   for (int i = 0; i < dfl_c; i++) {
     for (size_t j = 0; j < num_grid_points; j++) {
       output_buf[i * num_grid_points + j] = dfl_all_out[i * num_grid_points + j];
     }
   }
-  /* sigmoid_all_out */
+  // sigmoid_all_out
   for (int i = 0; i < num_classes; i++) {
     for (size_t j = 0; j < num_grid_points; j++) {
       output_buf[(dfl_c + i) * num_grid_points + j] = sigmoid_all_out[i * num_grid_points + j];
@@ -250,7 +247,7 @@ void Yolov8Model::postprocess_dfl_predictions(
   return;
 }
 
-//=====Overlap and Intersection=====
+// Overlap and Intersection
 
 float Yolov8Model::overlap(float x1, float w1, float x2, float w2)
 {
@@ -319,7 +316,7 @@ void Yolov8Model::filter_boxes_nms(std::vector<YOLOv8Detection> & det, int32_t s
   return;
 }
 
-//=====DFL=====
+// Helper function for YOLO Post Processing
 
 double Yolov8Model::DFL::sigmoid(double x) { return 1.0 / (1.0 + exp(-x)); }
 
@@ -337,6 +334,7 @@ void Yolov8Model::DFL::softmax(const float * input, int size, float * output)
     output[i] /= sum;
   }
 }
+
 float Yolov8Model::DFL::stage_conv(const float * input, int size)
 {
   float weight[16];
@@ -351,6 +349,7 @@ float Yolov8Model::DFL::stage_conv(const float * input, int size)
 
   return result;
 }
+
 float * Yolov8Model::DFL::stage_add_0(float * arr, int32_t h, int32_t w)
 {
   float * param = new float[w];
@@ -367,6 +366,7 @@ float * Yolov8Model::DFL::stage_add_0(float * arr, int32_t h, int32_t w)
   delete[] param;
   return result;
 }
+
 float * Yolov8Model::DFL::stage_add_1(float * arr, int32_t h, int32_t w)
 {
   float param = 0.5;
@@ -379,6 +379,7 @@ float * Yolov8Model::DFL::stage_add_1(float * arr, int32_t h, int32_t w)
   }
   return result;
 }
+
 float * Yolov8Model::DFL::stage_sub_0(float * arr, int32_t h, int32_t w)
 {
   float * param = new float[w];
@@ -395,6 +396,7 @@ float * Yolov8Model::DFL::stage_sub_0(float * arr, int32_t h, int32_t w)
   delete[] param;
   return result;
 }
+
 float * Yolov8Model::DFL::stage_sub_1(float * arr, int32_t h, int32_t w)
 {
   float param = 0.5;
@@ -425,7 +427,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
   const float * dfl_arr = dfl_tensors.ptr<float>();
 
   float * dfl_arr_t = new float[h * w * c];
-  /* Transpose (CHW to HWC) */
+  // Transpose (CHW to HWC)
   for (int _h = 0; _h < h; _h++) {
     for (int _w = 0; _w < w; _w++) {
       for (int _c = 0; _c < c; _c++) {
@@ -434,7 +436,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
     }
   }
 
-  /* Softmax operation */
+  // Softmax operation
   float * intm_1 = new float[h * w * c];
   for (int _h = 0; _h < h; _h++) {
     for (int _w = 0; _w < w; _w++) {
@@ -449,7 +451,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
 
   delete[] dfl_arr_t;
 
-  /* "Stage" conv */
+  // Stage conv
   float * intm_2 = new float[h * w * c_div];
   for (int _h = 0; _h < h; _h++) {
     for (int _w = 0; _w < w; _w++) {
@@ -463,7 +465,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
   }
   delete[] intm_1;
 
-  /* Split data */
+  // Split data
   float * intm_2_0 = new float[h * w];
   float * intm_2_1 = new float[h * w];
   float * intm_2_2 = new float[h * w];
@@ -478,7 +480,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
   }
   delete[] intm_2;
 
-  /* Add & Sub by fixed parameter */
+  // Add & Sub by fixed parameter
   float * intm_3_sub_0 = stage_sub_0(intm_2_0, h, w);
   float * intm_3_sub_1 = stage_sub_1(intm_2_1, h, w);
   float * intm_3_add_0 = stage_add_0(intm_2_2, h, w);
@@ -488,7 +490,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
   delete[] intm_2_2;
   delete[] intm_2_3;
 
-  /* Add & Sub */
+  // Add & Sub
   float * intm_4_add_out_0 = new float[h * w];
   for (int i = 0; i < h * w; i++) {
     intm_4_add_out_0[i] = intm_3_sub_0[i] + intm_3_add_0[i];
@@ -510,7 +512,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
   delete[] intm_3_add_0;
   delete[] intm_3_add_1;
 
-  /* Div & Mul */
+  // Div & Mul
   int32_t div_val = 2;
   int32_t mul_val = 0;
   if (w == 20) {
@@ -542,7 +544,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
   delete[] intm_4_sub_out_0;
   delete[] intm_4_sub_out_1;
 
-  /* Concat */
+  // Concat
   int32_t final_channel = 4;
   float * out = new float[h * w * final_channel];
   for (int _h = 0; _h < h; _h++) {
@@ -559,7 +561,7 @@ void Yolov8Model::DFL::dfl_process(const cv::Mat dfl_tensors, float * dfl_all_ou
   delete[] intm_5_sub_0;
   delete[] intm_5_sub_1;
 
-  /* HWC to CHW */
+  // HWC to CHW
   float * final_output = new float[final_channel * h * w];
   for (int c = 0; c < final_channel; c++) {
     for (int _h = 0; _h < h; _h++) {
@@ -592,7 +594,6 @@ void Yolov8Model::DFL::sigmoid_process(const cv::Mat prediction_tensors, float *
 #endif
   return;
 }
-//============
 
 float Yolov8Model::get_confidence_threshold() const { return pimpl_->prob_threshold; }
 
@@ -630,24 +631,22 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
 
   RCLCPP_DEBUG(get_logger(), "Processing %zu output tensors", output_tensors.size());
 
-  /*===Preparation for Post-Processing===*/
-  int num_classes = pimpl_->num_classes;  // -> numclass = input call
-  size_t num_inf_out = (num_classes + 4) * num_80_out +
-                       (num_classes + 4) * num_40_out +
+  // Preparation for Post-Processing
+  int num_classes = pimpl_->num_classes;  // numclass = input call
+  size_t num_inf_out = (num_classes + 4) * num_80_out + (num_classes + 4) * num_40_out +
                        (num_classes + 4) * num_20_out;
 
   std::vector<cv::Mat> prediction_tensors;
   std::vector<cv::Mat> dfl_tensors;
   std::vector<float> drpai_output_buf(num_inf_out);
 
-  // split output_tensors
+  // Split output_tensors
   split_output_tensors(output_tensors, prediction_tensors, dfl_tensors);
 
   RCLCPP_DEBUG(get_logger(), "prediction_tensors size: %zu ", prediction_tensors.size());
   RCLCPP_DEBUG(get_logger(), "dfl_tensors size: %zu ", dfl_tensors.size());
 
-  /*===Post-Processing For YOLOv8===*/
-
+  // Post-Processing For YOLOv8
   // CPU Post-Processing For YOLOv8
   postprocess_dfl_predictions(
     prediction_tensors, dfl_tensors, drpai_output_buf.data(), num_classes);
@@ -664,7 +663,7 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
   int pred_class = -1;
 
 #if (2) <= CPU_DFL_SIGMOID_SKIP
-  /* Threshold for non-sigmoid value */
+  // Threshold for non-sigmoid value
   float th_prob = 0;
   if (pimpl_->prob_threshold <= 0) {
     th_prob = -FLT_MAX;
@@ -675,7 +674,7 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
   }
   RCLCPP_DEBUG(get_logger(), "Threshold for non-sigmoid value: %.2f", th_prob);
 #else
-  /* Threshold for sigmoid value */
+  // Threshold for sigmoid value
   float th_prob = pimpl_->prob_threshold;  // TH_PROB
 #endif
 
@@ -693,7 +692,7 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
         max_pred = score;
       }
     }
-    /* Store the result into the list if the probability is more than the threshold */
+    // Store the result into the list if the probability is more than the threshold
     probability = max_pred;
 #if (1) == CPU_DFL_SIGMOID_SKIP
     probability = DFL_->sigmoid(probability);
@@ -721,14 +720,14 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
     }
   }
 
-  // /* Non-Maximum Supression filter */
+  // Non-Maximum Suppression filter
   filter_boxes_nms(det_buff, det_buff.size(), pimpl_->nms_threshold);
   float best_score = 0.0f;
 
-  /* Log Output */
+  // Log Output
   int iBoxCount = 0;
   for (size_t i = 0; i < det_buff.size(); i++) {
-    /* Skip the overlapped bounding boxes */
+    // Skip the overlapped bounding boxes
     if (det_buff[i].confidence == 0) continue;
     float x1 = det_buff[i].bbox.x - det_buff[i].bbox.width / 2.0f;   // top-left X
     float y1 = det_buff[i].bbox.y - det_buff[i].bbox.height / 2.0f;  // top-left Y
@@ -758,7 +757,7 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
 
     result->detections.push_back(detection);
     best_score = std::max(best_score, detection.confidence);
-    RCLCPP_INFO(
+    RCLCPP_DEBUG(
       get_logger(), "Final detection: %s at: %2f, %2f, %2f, %2f with score %0.2f with id %d",
       detection.class_name.c_str(), detection.bbox.x, detection.bbox.y, detection.bbox.width,
       detection.bbox.height, detection.confidence, detection.class_id);
