@@ -49,7 +49,7 @@ public:
   {
     for (size_t i = 0; i < output_tensors.size(); ++i) {
       if (output_tensors[i].empty()) {
-        // RCLCPP_WARN(logger_, "Empty output tensor at index %zu", i);
+        RCLCPP_WARN(logger_, "Empty output tensor at index %zu", i);
         continue;
       }
       if (i % 2 == 0) {
@@ -91,9 +91,9 @@ public:
       }
       // For the Yolov8 dfl tensors outputs with shape [1, C, H, W]
       if (tensor.dims == 4 && tensor.size[0] == 1) {
-        // RCLCPP_DEBUG(
-        //   logger_, "Processing dfl_tensors %zu with shape [%d, %d, %d, %d]", tensor_idx,
-        //   tensor.size[0], tensor.size[1], tensor.size[2], tensor.size[3]);
+        RCLCPP_DEBUG(
+          logger_, "Processing dfl_tensors %zu with shape [%d, %d, %d, %d]", tensor_idx,
+          tensor.size[0], tensor.size[1], tensor.size[2], tensor.size[3]);
 
         if (tensor.empty()) {
           RCLCPP_WARN(logger_, "Empty tensor at index %zu", tensor_idx);
@@ -107,8 +107,8 @@ public:
           dfl_process(tensor, dfl_out_20);
         }
       } else {
-        // RCLCPP_WARN(
-        //   logger_, "Unexpected tensor format at index %zu. Dims: %d", tensor_idx, tensor.dims);
+        RCLCPP_WARN(
+          logger_, "Unexpected tensor format at index %zu. Dims: %d", tensor_idx, tensor.dims);
       }
     }
 
@@ -220,71 +220,6 @@ public:
 
   // Sigmoid function
   double sigmoid(double x) { return 1.0 / (1.0 + exp(-x)); }
-
-  // Overlap and Intersection
-  float overlap(float x1, float w1, float x2, float w2)
-  {
-    float l1 = x1 - w1 / 2;
-    float l2 = x2 - w2 / 2;
-    float left = l1 > l2 ? l1 : l2;
-    float r1 = x1 + w1 / 2;
-    float r2 = x2 + w2 / 2;
-    float right = r1 < r2 ? r1 : r2;
-    return right - left;
-  }
-
-  float box_intersection(cv::Rect2f a, cv::Rect2f b)
-  {
-    float w = overlap(a.x, a.width, b.x, b.width);
-    float h = overlap(a.y, a.height, b.y, b.height);
-    if (w < 0 || h < 0) {
-      return 0;
-    }
-    float area = w * h;
-    return area;
-  }
-
-  float box_union(cv::Rect2f a, cv::Rect2f b)
-  {
-    float i = box_intersection(a, b);
-    float u = a.width * a.height + b.width * b.height - i;
-    return u;
-  }
-
-  float box_iou(cv::Rect2f a, cv::Rect2f b) { return box_intersection(a, b) / box_union(a, b); }
-
-  void filter_boxes_nms(std::vector<YOLOv8Detection> & det, int32_t size, float th_nms)
-  {
-    int32_t count = size;
-    int32_t i = 0;
-    int32_t j = 0;
-    cv::Rect2f a;
-    cv::Rect2f b;
-    float b_intersection = 0;
-    for (i = 0; i < count; i++) {
-      a = det[i].bbox;
-      for (j = 0; j < count; j++) {
-        if (i == j) {
-          continue;
-        }
-        if (det[i].class_id != det[j].class_id) {
-          continue;
-        }
-        b = det[j].bbox;
-        b_intersection = box_intersection(a, b);
-        if (
-          (box_iou(a, b) > th_nms) || (b_intersection >= a.height * a.width - 1) ||
-          (b_intersection >= b.height * b.width - 1)) {
-          if (det[i].confidence > det[j].confidence) {
-            det[j].confidence = 0;
-          } else {
-            det[i].confidence = 0;
-          }
-        }
-      }
-    }
-    return;
-  }
 
 private:
   rclcpp::Logger logger_;
@@ -647,6 +582,12 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
 
   RCLCPP_DEBUG(get_logger(), "Processing %zu output tensors", output_tensors.size());
 
+  // Prepare vectors for detection data
+  std::vector<cv::Rect2f> bboxes;
+  std::vector<float> confidences;
+  std::vector<int> class_ids;
+  std::vector<std::string> class_names;
+
   // Preparation for Post-Processing
   int num_classes = pimpl_->num_classes;             // numclass = input call
   size_t num_grid_points = pimpl_->num_grid_points;  // Total grid points across all scales
@@ -674,7 +615,6 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
   cv::transpose(mat_cf, predictions);
 
   // Apply post-processing steps on predictions such as decoding bounding boxes and class scores
-  std::vector<YOLOv8Detection> det_buff;
   float probability = 0;
   int pred_class = -1;
 
@@ -730,25 +670,28 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
       } else {
         class_name = "class_" + std::to_string(pred_class);
       }
-      det_buff.push_back(
-        YOLOv8Detection{
-          cv::Rect2f(center_x, center_y, box_w, box_h), pred_class, probability, true, class_name});
+
+      // Convert center coordinates to corner coordinates
+      bboxes.push_back(cv::Rect2f(center_x - box_w / 2.0f, center_y - box_h / 2.0f, box_w, box_h));
+      confidences.push_back(probability);
+      class_ids.push_back(pred_class);
+      class_names.push_back(class_name);
     }
   }
 
-  // Non-Maximum Suppression filter
-  pimpl_->filter_boxes_nms(det_buff, det_buff.size(), pimpl_->nms_threshold);
-  float best_score = 0.0f;
+  // Apply Non-Maximum Suppression
+  std::vector<int> indices = Utils::non_maximum_suppression(
+    bboxes, confidences, pimpl_->prob_threshold, pimpl_->nms_threshold);
+  RCLCPP_DEBUG(get_logger(), "NMS returned %zu indices", indices.size());
 
-  // Log Output
-  int iBoxCount = 0;
-  for (size_t i = 0; i < det_buff.size(); i++) {
-    // Skip the overlapped bounding boxes
-    if (det_buff[i].confidence == 0) continue;
-    float x1 = det_buff[i].bbox.x - det_buff[i].bbox.width / 2.0f;   // top-left X
-    float y1 = det_buff[i].bbox.y - det_buff[i].bbox.height / 2.0f;  // top-left Y
-    float x2 = x1 + det_buff[i].bbox.width;                          // bottom-right X
-    float y2 = y1 + det_buff[i].bbox.height;                         // bottom-right Y
+  // Process the kept detections
+  float best_score = 0.0f;
+  for (int idx : indices) {
+    // Convert detection to original image space
+    float x1 = bboxes[idx].x;
+    float y1 = bboxes[idx].y;
+    float x2 = x1 + bboxes[idx].width;
+    float y2 = y1 + bboxes[idx].height;
 
     // Map coordinates back to original image space
     cv::Point2f top_left = map_coordinates_to_original(cv::Point2f(x1, y1));
@@ -760,26 +703,29 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
 
     // Ensure box width and height are non-negative
     YOLOv8Detection detection;
-    iBoxCount++;
-
-    // Fill detection data
     detection.bbox = cv::Rect(
       static_cast<int>(std::round(top_left.x)), static_cast<int>(std::round(top_left.y)),
       static_cast<int>(std::round(box_w)), static_cast<int>(std::round(box_h)));
-    detection.class_id = det_buff[i].class_id;
-    detection.confidence = det_buff[i].confidence;
+    detection.class_id = class_ids[idx];
+    detection.confidence = confidences[idx];
+    detection.class_name = class_names[idx];
     detection.is_valid = true;
-    detection.class_name = det_buff[i].class_name;
 
     result->detections.push_back(detection);
     best_score = std::max(best_score, detection.confidence);
     RCLCPP_DEBUG(
-      get_logger(), "Final detection: %s at: %2f, %2f, %2f, %2f with score %0.2f with id %d",
+      get_logger(), "Final detection: %s at: %2f, %2f, %2f, %2f with score %0.2f",
       detection.class_name.c_str(), detection.bbox.x, detection.bbox.y, detection.bbox.width,
-      detection.bbox.height, detection.confidence, detection.class_id);
+      detection.bbox.height, detection.confidence);
+  }
+
+  // Set highest confidence as overall score
+  result->score = indices.empty() ? 0.0f : best_score;
+
+  if (indices.empty()) {
+    RCLCPP_DEBUG(get_logger(), "No detections passed NMS");
   }
   return result;
 }
 
 }  // namespace rzv_model
-
