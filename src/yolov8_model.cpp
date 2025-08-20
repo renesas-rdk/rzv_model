@@ -653,7 +653,7 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
 #if (1) == CPU_DFL_SIGMOID_SKIP
     probability = pimpl_->sigmoid(probability);
 #endif
-    if (probability > pimpl_->prob_threshold) {
+    if (probability > th_prob) {
       float center_x = predictions.at<float>(i, 0);
       float center_y = predictions.at<float>(i, 1);
       float box_w = predictions.at<float>(i, 2);
