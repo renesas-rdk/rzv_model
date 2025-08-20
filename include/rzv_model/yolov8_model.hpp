@@ -57,10 +57,10 @@ public:
 
   void set_class_names(const std::vector<std::string> & class_names);
   void set_confidence_threshold(float threshold);
-  void set_iou_threshold(float threshold);
+  void set_nms_threshold(float threshold);
 
   float get_confidence_threshold() const;
-  float get_iou_threshold() const;
+  float get_nms_threshold() const;
   const std::vector<std::string> & get_class_names() const;
 
   // Usage examples for running the model:
@@ -69,56 +69,16 @@ public:
   //
   // 2. Alternatively, if you're working with the base class:
   //    auto base_result = model->run(input);
-  //    auto typed_result = dynamic_cast<rzv_model::YOLOv8DetectionResult*>(base_result.get());
+  //    auto typed_result = dynamic_cast<rzv_model::YOLOvv8DetectionResult*>(base_result.get());
 
 protected:
   cv::Mat preprocess(const ModelInput & input) override;
   cv::Mat fallback_preprocess(const ModelInput & input) override;
   std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat> & output_tensors) override;
 
-  void split_output_tensors(
-    const std::vector<cv::Mat> & output_tensors, std::vector<cv::Mat> & prediction_tensors,
-    std::vector<cv::Mat> & dfl_tensors);
-
-  void postprocess_dfl_predictions(
-    std::vector<cv::Mat> & prediction_tensors, std::vector<cv::Mat> & dfl_tensors,
-    float * output_buf, int num_classes);
-
-  // Box Processing Functions
-  void filter_boxes_nms(std::vector<YOLOv8Detection> & det, int32_t size, float th_nms);
-  float overlap(float x1, float w1, float x2, float w2);
-  float box_intersection(cv::Rect2f a, cv::Rect2f b);
-  float box_union(cv::Rect2f a, cv::Rect2f b);
-  float box_iou(cv::Rect2f a, cv::Rect2f b);
-
 private:
-  class DFL;
   class Impl;
   std::unique_ptr<Impl> pimpl_;
-  std::unique_ptr<DFL> DFL_;
-  // Output feature map sizes (width/height) for YOLOv8: 80×80, 40×40, 20×20
-  constexpr static size_t num_grids[3] = {80, 40, 20};
-  const static size_t num_grid_points =
-    num_grids[0] * num_grids[0] + num_grids[1] * num_grids[1] + num_grids[2] * num_grids[2];
-  constexpr static size_t num_80_out = num_grids[0] * num_grids[0];
-  constexpr static size_t num_40_out = num_grids[1] * num_grids[1];
-  constexpr static size_t num_20_out = num_grids[2] * num_grids[2];
-};
-
-class Yolov8Model::DFL
-{
-public:
-  double sigmoid(double x);
-  void dfl_process(const cv::Mat dfl_tensors, float * dfl_all_out);
-  void sigmoid_process(const cv::Mat prediction_tensors, float * sigmoid_all_out);
-
-private:
-  void softmax(const float * input, int size, float * output);
-  float stage_conv(const float * input, int size);
-  float * stage_add_0(float * arr, int32_t h, int32_t w);
-  float * stage_add_1(float * arr, int32_t h, int32_t w);
-  float * stage_sub_0(float * arr, int32_t h, int32_t w);
-  float * stage_sub_1(float * arr, int32_t h, int32_t w);
 };
 
 }  // namespace rzv_model
