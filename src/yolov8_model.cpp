@@ -685,7 +685,6 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
   RCLCPP_DEBUG(get_logger(), "NMS returned %zu indices", indices.size());
 
   // Process the kept detections
-  float best_score = 0.0f;
   for (int idx : indices) {
     // Convert detection to original image space
     float x1 = bboxes[idx].x;
@@ -712,15 +711,11 @@ std::unique_ptr<ModelResult> Yolov8Model::postprocess(const std::vector<cv::Mat>
     detection.is_valid = true;
 
     result->detections.push_back(detection);
-    best_score = std::max(best_score, detection.confidence);
     RCLCPP_DEBUG(
       get_logger(), "Final detection: %s at: %2f, %2f, %2f, %2f with score %0.2f",
       detection.class_name.c_str(), detection.bbox.x, detection.bbox.y, detection.bbox.width,
       detection.bbox.height, detection.confidence);
   }
-
-  // Set highest confidence as overall score
-  result->score = indices.empty() ? 0.0f : best_score;
 
   if (indices.empty()) {
     RCLCPP_DEBUG(get_logger(), "No detections passed NMS");
