@@ -61,9 +61,9 @@ endif()
 target_link_libraries(${PROJECT_NAME}
   ${RENESAS_LIB_PATH}/libopencv_core.so
   ${RENESAS_LIB_PATH}/libopencv_imgproc.so
-  ${RENESAS_LIB_PATH}/libmmngr.so
-  ${RENESAS_LIB_PATH}/libmmngrbuf.so
-  ${RENESAS_LIB_PATH}/libtvm_runtime.so
+  mmngr
+  mmngrbuf
+  tvm_runtime
 )
 
 install(
