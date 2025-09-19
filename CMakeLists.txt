@@ -25,6 +25,8 @@ add_library(${PROJECT_NAME} SHARED
   src/yolox_hand_model.cpp
   src/yolox_model.cpp
   src/yolox_pascal_voc_model.cpp
+  src/yolov8_model.cpp
+  src/yolov8_rps_model.cpp
 )
 
 # suppress warnings for wrapper files

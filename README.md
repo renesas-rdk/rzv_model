@@ -24,6 +24,8 @@ This package provides a collection of AI models and a base framework for:
 - YOLOX Hand Detection
 - YOLOX Pascal VOC Detection
 - Gold YOLOX Hand Detection
+- YOLOv8 Base Model
+- YOLOv8n Rock-Paper-Scissors Gesture Detection
 
 #### Pose Estimation Models
 - HRNetV2 Base Model
