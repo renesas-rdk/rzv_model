@@ -69,7 +69,7 @@ public:
   //
   // 2. Alternatively, if you're working with the base class:
   //    auto base_result = model->run(input);
-  //    auto typed_result = dynamic_cast<rzv_model::YOLOvv8DetectionResult*>(base_result.get());
+  //    auto typed_result = dynamic_cast<rzv_model::YOLOv8DetectionResult*>(base_result.get());
 
 protected:
   cv::Mat preprocess(const ModelInput & input) override;
