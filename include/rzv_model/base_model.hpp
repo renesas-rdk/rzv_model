@@ -112,6 +112,7 @@ protected:
   bool is_preprocess_loaded() const;
   rclcpp::Logger & get_logger() const;
   cv::Point2f map_coordinates_to_original(const cv::Point2f & point);
+  cv::Size2f map_size_to_original(const cv::Size2f & size);
 
 private:
   class Impl;

@@ -1586,4 +1586,32 @@ cv::Point2f BaseModel::map_coordinates_to_original(const cv::Point2f & point)
   return mapped_point;
 }
 
+cv::Size2f BaseModel::map_size_to_original(const cv::Size2f & size)
+{
+  const auto & params = pimpl_->transform_params_;
+
+  if (!params.processed) {
+    RCLCPP_WARN(get_logger(), "Transformation parameters not initialized, size may be incorrect");
+    return size;
+  }
+
+  cv::Size2f mapped_size = size;
+
+  if (params.sw_preprocess) {
+    // Only need to remove resize scaling (padding does not affect size)
+    mapped_size.width /= params.preprocessed_roi_scale;
+    mapped_size.height /= params.preprocessed_roi_scale;
+  } else {
+    // Step 1: Undo resize after padding
+    mapped_size.width /= params.preprocessed_roi_scale;
+    mapped_size.height /= params.preprocessed_roi_scale;
+
+    // Step 2: Undo resize from original image
+    mapped_size.width /= params.original_scale;
+    mapped_size.height /= params.original_scale;
+  }
+
+  return mapped_size;
+}
+
 }  // namespace rzv_model
