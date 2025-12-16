@@ -345,7 +345,7 @@ public:
     rcpputils::fs::path preprocess_path = rcpputils::fs::path(model_path) / "preprocess";
     if (!rcpputils::fs::is_directory(preprocess_path)) {
       RCLCPP_INFO(logger_, "No preprocess found in %s", model_path.c_str());
-      return true;
+      return false;
     }
 
     uint64_t model_size = inspect_model_memory_size(preprocess_path.string());
