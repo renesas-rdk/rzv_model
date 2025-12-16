@@ -100,11 +100,11 @@ protected:
 
   virtual cv::Mat preprocess(const ModelInput & input);
   virtual cv::Mat fallback_preprocess(const ModelInput & input);
+  virtual cv::Mat software_preprocess(const ModelInput & input, bool imagenet_preprocess = true);
   virtual std::vector<cv::Mat> inference(const cv::Mat & processed);
   virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat> & output_tensors) = 0;
 
   std::unique_ptr<ModelResult> predict(const ModelInput & input);
-  cv::Mat software_preprocess(const ModelInput & input, bool imagenet_preprocess = true);
   std::tuple<cv::Mat, float, cv::Rect> letterbox(
     const cv::Mat & im, const cv::Size & new_shape = cv::Size(640, 480),
     const cv::Scalar & color = cv::Scalar(114, 114, 114), bool center_align = true,
