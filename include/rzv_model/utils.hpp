@@ -52,6 +52,11 @@ public:
   static void encode_bounding_box_to_poses(
     geometry_msgs::msg::PoseArray & pose_array, const cv::Rect & bbox,
     const std::string & class_name = "", const int class_id = 0, const float confidence = 0.0f);
+
+  // Encode bounding box with angle and metadata into a PoseArray for visualization
+  static void encode_oriented_bounding_box_to_poses(
+    geometry_msgs::msg::PoseArray & pose_array, const cv::RotatedRect & obbox,
+    const std::string & class_name = "", const int class_id = 0, const float confidence = 0.0f);
 };
 
 }  // namespace rzv_model

@@ -282,4 +282,83 @@ void Utils::encode_bounding_box_to_poses(
   }
 }
 
+void Utils::encode_oriented_bounding_box_to_poses(
+  geometry_msgs::msg::PoseArray & pose_array, const cv::RotatedRect & obbox,
+  const std::string & class_name, const int class_id, const float confidence)
+{
+  // Get the 4 corners of the rotated rectangle
+  cv::Point2f corners[4];
+  obbox.points(corners);
+
+  float z_bottom = 0.0f;
+  float z_top = 0.0f;
+
+  std::vector<std::array<float, 3>> corner_points;
+
+  // Add bottom and top face corners
+  for (int i = 0; i < 4; i++) {
+    corner_points.push_back({corners[i].x, corners[i].y, z_bottom});
+  }
+  for (int i = 0; i < 4; i++) {
+    corner_points.push_back({corners[i].x, corners[i].y, z_top});
+  }
+
+  // Add each corner as a pose
+  for (size_t i = 0; i < corner_points.size(); i++) {
+    const auto & c = corner_points[i];
+    geometry_msgs::msg::Pose pose;
+    pose.position.x = c[0];
+    pose.position.y = c[1];
+    pose.position.z = c[2];
+
+    // Store metadata in pose orientation components
+    // Default quaternion values
+    pose.orientation.w = 1.0;
+    pose.orientation.x = 0.0;
+    pose.orientation.y = 0.0;
+    pose.orientation.z = 0.0;
+
+    // Store different parts of metadata in different points' orientations
+    switch (i) {
+      case 0: // First point: class_id and confidence
+        pose.orientation.x = class_id;
+        pose.orientation.y = confidence;
+        break;
+      case 1: // Second point: class_name characters 0-3
+        if (!class_name.empty()) {
+          pose.orientation.x = class_name.length() >= 1 ? class_name[0] : 0.0;
+          pose.orientation.y = class_name.length() >= 2 ? class_name[1] : 0.0;
+          pose.orientation.z = class_name.length() >= 3 ? class_name[2] : 0.0;
+        }
+        break;
+      case 2: // Third point: class_name characters 4-7
+        if (class_name.length() > 3) {
+          pose.orientation.w = class_name.length() >= 4 ? class_name[3] : 1.0;
+          pose.orientation.x = class_name.length() >= 5 ? class_name[4] : 0.0;
+          pose.orientation.y = class_name.length() >= 6 ? class_name[5] : 0.0;
+          pose.orientation.z = class_name.length() >= 7 ? class_name[6] : 0.0;
+        }
+        break;
+      case 3: // Fourth point: class_name characters 8-11
+        if (class_name.length() > 7) {
+          pose.orientation.w = class_name.length() >= 8 ? class_name[7] : 1.0;
+          pose.orientation.x = class_name.length() >= 9 ? class_name[8] : 0.0;
+          pose.orientation.y = class_name.length() >= 10 ? class_name[9] : 0.0;
+          pose.orientation.z = class_name.length() >= 11 ? class_name[10] : 0.0;
+        }
+        break;
+      case 4: // Fifth point: class_name characters 12-15
+        if (class_name.length() > 11) {
+          pose.orientation.w = class_name.length() >= 12 ? class_name[11] : 1.0;
+          pose.orientation.x = class_name.length() >= 13 ? class_name[12] : 0.0;
+          pose.orientation.y = class_name.length() >= 14 ? class_name[13] : 0.0;
+          pose.orientation.z = class_name.length() >= 15 ? class_name[14] : 0.0;
+        }
+        break;
+    }
+
+    pose_array.poses.push_back(pose);
+  }
+}
+
 }  // namespace rzv_model
