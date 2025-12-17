@@ -114,6 +114,7 @@ protected:
     bool do_resize = true);
   bool is_preprocess_loaded() const;
   rclcpp::Logger & get_logger() const;
+  void set_padding_color(const cv::Scalar & color);
   cv::Point2f map_coordinates_to_original(const cv::Point2f & point);
   cv::Size2f map_size_to_original(const cv::Size2f & size);
 

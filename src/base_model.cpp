@@ -91,6 +91,9 @@ public:
     last_crop_height_ = 0;
     last_crop_x_ = 0;
     last_crop_y_ = 0;
+
+    // Default padding color is black
+    padding_color_ = cv::Scalar(0, 0, 0);
   }
   ~Impl()
   {
@@ -254,6 +257,9 @@ public:
   uint32_t last_crop_height_ = 0;
   uint32_t last_crop_x_ = 0;
   uint32_t last_crop_y_ = 0;
+
+  // Padding color for letterboxing
+  cv::Scalar padding_color_;
 
   // Structure to record transformation parameters for coordinate recovery
   struct TransformationParams
@@ -1102,7 +1108,7 @@ public:
     if (sw_crop) {
       // Create a result image with the same size as adjusted_roi
       result =
-        cv::Mat(adjusted_roi.height, adjusted_roi.width, working_image.type(), cv::Scalar(0));
+        cv::Mat(adjusted_roi.height, adjusted_roi.width, working_image.type(), padding_color_);
 
       // Calculate the intersection between adjusted_roi and the image bounds
       cv::Rect intersection = adjusted_roi & image_bounds;
@@ -1205,7 +1211,7 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
     cv::Mat roi_img = input.original_image(input.roi);
     auto [letterboxed, scale, padding] = letterbox(
       roi_img, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
-      cv::Scalar(0, 0, 0), true, false);
+      pimpl_->padding_color_, true, false);
     pimpl_->transform_params_.preprocessed_roi_scale = scale;
     pimpl_->transform_params_.preprocessed_roi_padding = padding;
     pimpl_->transform_params_.processed = true;
@@ -1318,6 +1324,14 @@ void BaseModel::extract_model_specific_shapes(const ModelShapeInfo & /* shape_in
   // Empty implementation
   // Parameter is intentionally unused in the base class
   // Derived classes may override this method to use the shape information
+}
+
+void BaseModel::set_padding_color(const cv::Scalar & color)
+{
+  // Each model can have its own padding color when performing letterbox resizing
+  // Derived classes can call this method as needed to customize padding color
+  // Default padding color is black (0,0,0)
+  BaseModel::pimpl_->padding_color_ = color;
 }
 
 cv::Mat BaseModel::preprocess(const ModelInput & input)
