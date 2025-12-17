@@ -33,6 +33,9 @@ struct ModelResult
 {
   virtual ~ModelResult() = default;
   float score = 0.0f;
+  float preprocess_ms = 0.0f;
+  float inference_ms = 0.0f;
+  float postprocess_ms = 0.0f;
 };
 struct KeyPoint
 {

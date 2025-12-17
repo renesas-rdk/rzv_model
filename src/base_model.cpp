@@ -19,6 +19,7 @@
 #include <fcntl.h>   // for O_RDWR
 #include <unistd.h>  // for open/close
 
+#include <chrono>
 #include <mutex>
 #include <opencv2/opencv.hpp>
 #include <rcpputils/filesystem_helper.hpp>
@@ -1182,8 +1183,14 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
     return nullptr;
   }
 
-  // preprocess the input image
+  // Preprocess the input image and time it
+  auto start = std::chrono::high_resolution_clock::now();
+
   cv::Mat processed = this->preprocess(input);
+
+  auto end = std::chrono::high_resolution_clock::now();
+  float preprocess_time_ms = std::chrono::duration<float, std::milli>(end - start).count();
+
   if (processed.empty()) {
     RCLCPP_ERROR(get_logger(), "Preprocessing failed, returning empty tensor");
     return nullptr;
@@ -1253,7 +1260,13 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
     }()
       .c_str());
 
+  // Run inference and time it
+  start = std::chrono::high_resolution_clock::now();
+
   auto output_tensors = this->inference(processed);
+
+  end = std::chrono::high_resolution_clock::now();
+  float inference_time_ms = std::chrono::duration<float, std::milli>(end - start).count();
 
   // Output first 256 output tensor values
   for (size_t i = 0; i < output_tensors.size(); i++) {
@@ -1275,7 +1288,22 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
         .c_str());
   }
 
-  return this->postprocess(output_tensors);
+  // Postprocess the output tensors and time it
+  start = std::chrono::high_resolution_clock::now();
+
+  std::unique_ptr<ModelResult> output_result = this->postprocess(output_tensors);
+
+  end = std::chrono::high_resolution_clock::now();
+  float postprocess_time_ms = std::chrono::duration<float, std::milli>(end - start).count();
+
+  // Store timing information
+  if (output_result) {
+    output_result->preprocess_ms = preprocess_time_ms;
+    output_result->inference_ms = inference_time_ms;
+    output_result->postprocess_ms = postprocess_time_ms;
+  }
+
+  return output_result;
 }
 
 std::string BaseModel::get_default_model_path() const
