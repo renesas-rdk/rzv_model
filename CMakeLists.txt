@@ -9,6 +9,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 
 # create target
 add_library(${PROJECT_NAME} SHARED
@@ -25,8 +26,6 @@ add_library(${PROJECT_NAME} SHARED
   src/yolox_hand_model.cpp
   src/yolox_model.cpp
   src/yolox_pascal_voc_model.cpp
-  src/yolov8_model.cpp
-  src/yolov8_rps_model.cpp
 )
 
 # suppress warnings for wrapper files
@@ -53,6 +52,7 @@ ament_target_dependencies(${PROJECT_NAME}
   rclcpp
   ament_index_cpp
   geometry_msgs
+  diagnostic_msgs
 )
 
 # Non-ROS2 dependencies
@@ -88,6 +88,12 @@ install(
 ament_export_include_directories(include)
 ament_export_libraries(${PROJECT_NAME})
 ament_export_targets(${PROJECT_NAME})
+ament_export_dependencies(
+  rclcpp
+  ament_index_cpp
+  geometry_msgs
+  diagnostic_msgs
+)
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

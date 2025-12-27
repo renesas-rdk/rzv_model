@@ -16,6 +16,7 @@
 // ********************************************************************************************************************
 #pragma once
 
+#include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <geometry_msgs/msg/pose_array.hpp>
 #include <opencv2/opencv.hpp>
 #include <string>
@@ -57,6 +58,11 @@ public:
   static void encode_oriented_bounding_box_to_poses(
     geometry_msgs::msg::PoseArray & pose_array, const cv::RotatedRect & obbox,
     const std::string & class_name = "", const int class_id = 0, const float confidence = 0.0f);
+
+  // Encode inference timing information into a DiagnosticStatus message
+  static std::unique_ptr<diagnostic_msgs::msg::DiagnosticStatus> encode_inference_timing_diagnostic(
+    const std::string & message = "", const float pre_time = 0.0f, const float infer_time = 0.0f,
+    const float post_time = 0.0f);
 };
 
 }  // namespace rzv_model

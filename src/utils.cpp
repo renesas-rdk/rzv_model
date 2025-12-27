@@ -361,4 +361,27 @@ void Utils::encode_oriented_bounding_box_to_poses(
   }
 }
 
+std::unique_ptr<diagnostic_msgs::msg::DiagnosticStatus> Utils::encode_inference_timing_diagnostic(
+  const std::string & message, const float pre_time, const float infer_time, const float post_time)
+{
+  auto msg = std::make_unique<diagnostic_msgs::msg::DiagnosticStatus>();
+
+  msg->name = message;
+  msg->level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+  msg->message = "Inference timing information";
+
+  msg->values.resize(3);
+
+  msg->values[0].key = "Preprocess Time (ms)";
+  msg->values[0].value = std::to_string(pre_time);
+
+  msg->values[1].key = "Inference Time (ms)";
+  msg->values[1].value = std::to_string(infer_time);
+
+  msg->values[2].key = "Postprocess Time (ms)";
+  msg->values[2].value = std::to_string(post_time);
+
+  return msg;
+}
+
 }  // namespace rzv_model
