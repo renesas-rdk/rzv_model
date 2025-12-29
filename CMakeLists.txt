@@ -1,5 +1,7 @@
-cmake_minimum_required(VERSION 3.8)
+cmake_minimum_required(VERSION 3.24)
+set(CMAKE_CXX_STANDARD 17)
 project(rzv_model)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -10,6 +12,8 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
+
+add_definitions(-DMERA_DRP_RUNTIME)
 
 # create target
 add_library(${PROJECT_NAME} SHARED
@@ -41,6 +45,9 @@ target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
   $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/dlpack/include>
   $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/dmlc-core/include>
   $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/compiler-rt>
+  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/asio/asio/include>
+  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/spdlog/include>
+  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/apps/include>
 )
 
 # ROS2 dependencies
@@ -61,8 +68,16 @@ target_link_libraries(${PROJECT_NAME}
   ${RENESAS_LIB_PATH}/libopencv_imgproc.so
   mmngr
   mmngrbuf
-  tvm_runtime
+  mera2_runtime
+  mera2_plan_io
+  drp_tvm_rt
 )
+
+# Enable DRP-AI accelerated inference mode for Renesas RZ/V series
+target_compile_definitions(${PROJECT_NAME} PUBLIC KDLDRPAI)
+
+# Optimize for ARM Cortex-A55 architecture
+target_compile_options(${PROJECT_NAME} PRIVATE -mtune=cortex-a55)
 
 install(
   TARGETS ${PROJECT_NAME} EXPORT ${PROJECT_NAME}
