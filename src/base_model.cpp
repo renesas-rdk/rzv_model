@@ -597,12 +597,6 @@ public:
   {
     drpai_model_loaded_ = false;
 
-    rcpputils::fs::path deploy_path = rcpputils::fs::path(model_path) / "deploy.so";
-    if (!rcpputils::fs::exists(deploy_path)) {
-      RCLCPP_ERROR(logger_, "No model files (deploy.so, etc) found in %s", model_path.c_str());
-      return false;
-    }
-
     uint64_t model_size = inspect_model_memory_size(model_path);
     uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
     if (start_addr == 0) {
@@ -781,7 +775,41 @@ public:
 
   bool inspect_model_shapes(const std::string & model_path)
   {
-    std::string json_path = model_path + "/deploy.json";
+    std::string json_path = model_path + "/deploy.json";  // mera1
+
+    // If this is the mera2 model, override the path of deploy.json
+    const std::string plan_file = model_path + "/mera.plan";
+    std::ifstream plan_fd(plan_file);
+    if (plan_fd.good()) {
+      // Read entire file
+      std::stringstream plan_buffer;
+      plan_buffer << plan_fd.rdbuf();
+      std::string plan_content = plan_buffer.str();
+
+      // Look for the binaries_location key
+      std::string search_key = "\"binaries_location\":";
+      size_t pos = plan_content.find(search_key);
+      if (pos != std::string::npos) {
+        // Move past the key and find the opening quote
+        pos += search_key.length();
+        size_t start_quote = plan_content.find("\"", pos);
+        if (start_quote != std::string::npos) {
+          // Find the closing quote
+          size_t end_quote = plan_content.find("\"", start_quote + 1);
+
+          if (end_quote != std::string::npos) {
+            json_path = model_path + "/" +
+                        plan_content.substr(start_quote + 1, end_quote - start_quote - 1) +
+                        "/deploy.json";
+          }
+        }
+      }
+
+      if (json_path == model_path + "/deploy.json") {
+        RCLCPP_WARN(logger_, "Could not find binaries_location in mera.plan with MERA 2 model");
+        return false;
+      }
+    }
 
     std::ifstream json_file(json_path);
     if (!json_file.is_open()) {
