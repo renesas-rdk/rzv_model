@@ -1421,7 +1421,9 @@ cv::Mat BaseModel::fallback_preprocess(const ModelInput & input)
   return software_preprocess(input);
 }
 
-cv::Mat BaseModel::software_preprocess(const ModelInput & input, bool imagenet_preprocess)
+cv::Mat BaseModel::software_preprocess(
+  const ModelInput & input, bool imagenet_preprocess, std::vector<float> mean,
+  std::vector<float> std)
 {
   // Extract the ROI
   cv::Mat img = input.original_image(input.roi).clone();
@@ -1456,9 +1458,9 @@ cv::Mat BaseModel::software_preprocess(const ModelInput & input, bool imagenet_p
   std::vector<cv::Mat> channels(3);
   cv::split(img_resized, channels);
   if (imagenet_preprocess) {
-    channels[0] = (channels[0] - 0.485f) / 0.229f;  // R
-    channels[1] = (channels[1] - 0.456f) / 0.224f;  // G
-    channels[2] = (channels[2] - 0.406f) / 0.225f;  // B
+    channels[0] = (channels[0] - mean[0]) / std[0];  // R
+    channels[1] = (channels[1] - mean[1]) / std[1];  // G
+    channels[2] = (channels[2] - mean[2]) / std[2];  // B
   }
 
   // Create and fill output tensor (HWC to CHW format)
