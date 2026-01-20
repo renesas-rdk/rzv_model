@@ -22,9 +22,22 @@
 
 namespace rzv_model
 {
+enum class YUV422Format
+{
+  YUYV,
+  UYVY
+};
+
 class Utils
 {
 public:
+  // Convert BGR image to YUV422 format (YUYV or UYVY)
+  static cv::Mat bgr_to_yuv422(const cv::Mat & bgr_image, YUV422Format format = YUV422Format::YUYV);
+
+  // Convert RGBA image to YUV422 format (YUYV or UYVY)
+  static cv::Mat rgba_to_yuv422(
+    const cv::Mat & rgba_image, YUV422Format format = YUV422Format::YUYV);
+
   // Calculate IoU between two rectangles
   static float calculate_iou(const cv::Rect2f & rect1, const cv::Rect2f & rect2);
 
