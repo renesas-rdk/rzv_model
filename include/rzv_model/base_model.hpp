@@ -153,7 +153,7 @@ protected:
     logger()->debug(fmt, std::forward<Args>(args)...);
   }
 
-  std::shared_ptr<spdlog::logger> logger() const;
+  std::shared_ptr<spdlog::logger> & logger() const;
 
 private:
   class Impl;
