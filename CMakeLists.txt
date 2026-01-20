@@ -9,6 +9,9 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc)
+find_package(spdlog REQUIRED)
+find_package(fmt REQUIRED)
 
 add_definitions(-DMERA_DRP_RUNTIME)
 
@@ -31,30 +34,23 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 )
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/platform>
-  $<BUILD_INTERFACE:/usr/include/renesas>
-  $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
   $<BUILD_INTERFACE:$ENV{TVM_HOME}/include>
   $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/dlpack/include>
   $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/dmlc-core/include>
   $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/compiler-rt>
   $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/asio/asio/include>
-  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/spdlog/include>
   $<BUILD_INTERFACE:$ENV{TVM_ROOT}/apps/include>
 )
 
-# Non-ROS2 dependencies
-if(NOT DEFINED RENESAS_LIB_PATH) # Allow overriding via cross compilation
-  set(RENESAS_LIB_PATH "/usr/lib/aarch64-linux-gnu/renesas")
-endif()
-
 target_link_libraries(${PROJECT_NAME}
-  ${RENESAS_LIB_PATH}/libopencv_core.so
-  ${RENESAS_LIB_PATH}/libopencv_imgproc.so
+  ${OpenCV_LIBRARIES}
   mmngr
   mmngrbuf
   mera2_runtime
   mera2_plan_io
   drp_tvm_rt
+  spdlog
+  fmt
 )
 
 # Enable DRP-AI accelerated inference mode for Renesas RZ/V series
@@ -78,6 +74,7 @@ install(
 ament_export_include_directories(include)
 ament_export_libraries(${PROJECT_NAME})
 ament_export_targets(${PROJECT_NAME})
+ament_export_dependencies(spdlog fmt OpenCV)
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
