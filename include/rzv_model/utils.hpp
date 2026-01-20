@@ -16,31 +16,15 @@
 // ********************************************************************************************************************
 #pragma once
 
-#include <diagnostic_msgs/msg/diagnostic_status.hpp>
-#include <geometry_msgs/msg/pose_array.hpp>
 #include <opencv2/opencv.hpp>
 #include <string>
 #include <vector>
 
 namespace rzv_model
 {
-
-enum class YUV422Format
-{
-  YUYV,
-  UYVY
-};
-
 class Utils
 {
 public:
-  // Convert BGR image to YUV422 format (YUYV or UYVY)
-  static cv::Mat bgr_to_yuv422(const cv::Mat & bgr_image, YUV422Format format = YUV422Format::YUYV);
-
-  // Convert RGBA image to YUV422 format (YUYV or UYVY)
-  static cv::Mat rgba_to_yuv422(
-    const cv::Mat & rgba_image, YUV422Format format = YUV422Format::YUYV);
-
   // Calculate IoU between two rectangles
   static float calculate_iou(const cv::Rect2f & rect1, const cv::Rect2f & rect2);
 
@@ -48,21 +32,6 @@ public:
   static std::vector<int> non_maximum_suppression(
     const std::vector<cv::Rect2f> & boxes, const std::vector<float> & scores, float score_threshold,
     float iou_threshold);
-
-  // Encode bounding box with metadata into a PoseArray for visualization
-  static void encode_bounding_box_to_poses(
-    geometry_msgs::msg::PoseArray & pose_array, const cv::Rect & bbox,
-    const std::string & class_name = "", const int class_id = 0, const float confidence = 0.0f);
-
-  // Encode bounding box with angle and metadata into a PoseArray for visualization
-  static void encode_oriented_bounding_box_to_poses(
-    geometry_msgs::msg::PoseArray & pose_array, const cv::RotatedRect & obbox,
-    const std::string & class_name = "", const int class_id = 0, const float confidence = 0.0f);
-
-  // Encode inference timing information into a DiagnosticStatus message
-  static std::unique_ptr<diagnostic_msgs::msg::DiagnosticStatus> encode_inference_timing_diagnostic(
-    const std::string & message = "", const float pre_time = 0.0f, const float infer_time = 0.0f,
-    const float post_time = 0.0f);
 };
 
 }  // namespace rzv_model
