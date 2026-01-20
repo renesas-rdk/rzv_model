@@ -20,9 +20,9 @@
 #include <unistd.h>  // for open/close
 
 #include <chrono>
+#include <filesystem>
 #include <mutex>
 #include <opencv2/opencv.hpp>
-#include <rcpputils/filesystem_helper.hpp>
 #include <string>
 
 // Renesas specific
@@ -359,8 +359,8 @@ public:
   {
     drpai_preprocess_loaded_ = false;
 
-    rcpputils::fs::path preprocess_path = rcpputils::fs::path(model_path) / "preprocess";
-    if (!rcpputils::fs::is_directory(preprocess_path)) {
+    std::filesystem::path preprocess_path = std::filesystem::path(model_path) / "preprocess";
+    if (!std::filesystem::is_directory(preprocess_path)) {
       logger_->info("No preprocess found in %s", model_path.c_str());
       return false;
     }
@@ -629,7 +629,7 @@ public:
     logger_->info("Loading model from path: %s", model_path.c_str());
 
     // Check if model path exists and is a directory
-    if (!rcpputils::fs::exists(model_path) || !rcpputils::fs::is_directory(model_path)) {
+    if (!std::filesystem::exists(model_path) || !std::filesystem::is_directory(model_path)) {
       RCLCPP_ERROR(
         logger_, "Model path does not exist or is not a directory: %s", model_path.c_str());
       return false;

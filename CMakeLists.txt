@@ -9,8 +9,6 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
-find_package(rclcpp REQUIRED)
-
 
 add_definitions(-DMERA_DRP_RUNTIME)
 
@@ -42,12 +40,6 @@ target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
   $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/asio/asio/include>
   $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/spdlog/include>
   $<BUILD_INTERFACE:$ENV{TVM_ROOT}/apps/include>
-)
-
-# ROS2 dependencies
-ament_target_dependencies(${PROJECT_NAME}
-  rclcpp
-  ament_index_cpp
 )
 
 # Non-ROS2 dependencies
@@ -86,10 +78,6 @@ install(
 ament_export_include_directories(include)
 ament_export_libraries(${PROJECT_NAME})
 ament_export_targets(${PROJECT_NAME})
-ament_export_dependencies(
-  rclcpp
-  ament_index_cpp
-)
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
