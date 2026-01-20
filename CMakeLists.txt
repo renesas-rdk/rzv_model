@@ -20,11 +20,6 @@ add_library(${PROJECT_NAME} SHARED
   src/platform/MeraDrpRuntimeWrapper.cpp
   src/platform/PreRuntimeV2H.cpp
   src/base_model.cpp
-  src/hrnetv2_hand_landmark_model.cpp
-  src/hrnetv2_model.cpp
-  src/mediapipe_hand_landmark_model.cpp
-  src/rtmpose_model.cpp
-  src/rtmpose_hand_model.cpp
   src/utils.cpp
 )
 
@@ -54,8 +49,6 @@ target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
 ament_target_dependencies(${PROJECT_NAME}
   rclcpp
   ament_index_cpp
-  geometry_msgs
-  diagnostic_msgs
 )
 
 # Non-ROS2 dependencies
@@ -91,19 +84,12 @@ install(
   DESTINATION include/
 )
 
-install(
-  DIRECTORY config/
-  DESTINATION share/${PROJECT_NAME}/config/
-)
-
 ament_export_include_directories(include)
 ament_export_libraries(${PROJECT_NAME})
 ament_export_targets(${PROJECT_NAME})
 ament_export_dependencies(
   rclcpp
   ament_index_cpp
-  geometry_msgs
-  diagnostic_msgs
 )
 
 if(BUILD_TESTING)
