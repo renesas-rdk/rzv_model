@@ -65,9 +65,20 @@ public:
   PreRuntime * pre_runtime_;
   MeraDrpRuntimeWrapper * drp_runtime_;
 
-  Impl() : logger_(rclcpp::get_logger("Model"))
+  Impl()
   {
-    RCLCPP_DEBUG(logger_, "Initializing model base");
+    // Try to retrieve an existing logger named "Model"
+    logger_ = spdlog::get("Model");
+    if (!logger_) {
+      // The logger was not registered, so need do it.
+      logger_ = spdlog::stdout_color_mt("Model");
+    }
+
+    // Load levels from environment first
+    spdlog::cfg::load_env_levels();
+
+    // Set log message format
+    logger_->set_pattern("[Model] [%^%l%$] %v");
 
     // Initialize the runtime objects
     pre_runtime_ = new PreRuntime();
@@ -75,13 +86,13 @@ public:
 
     // Use the singleton instance
     if (!Drpai::get_instance().initialize()) {
-      RCLCPP_ERROR(logger_, "Failed to initialize DRPAI device");
+      logger_->error("Failed to initialize DRPAI device");
     } else {
-      RCLCPP_DEBUG(logger_, "DRPAI device initialized successfully");
+      logger_->debug("DRPAI device initialized successfully");
     }
 
     if (drpai_buffer_ == nullptr) {
-      RCLCPP_ERROR(logger_, "Failed to allocate DMA buffer");
+      logger_->error("Failed to allocate DMA buffer");
     }
 
     // Initialize last parameter values
@@ -242,7 +253,6 @@ public:
 
   static constexpr uint32_t DRPAI_BUFFER_SIZE = 1920 * 1920 * 4;  // Max size supported
 
-  rclcpp::Logger logger_;
   std::unique_ptr<DmaBuffer> drpai_buffer_ = allocate_dma_buffer(DRPAI_BUFFER_SIZE);
   std::vector<cv::Mat> output_tensors_;
   bool drpai_preprocess_loaded_ = false;
@@ -299,7 +309,7 @@ public:
   {
     auto dma_buffer = std::make_unique<DmaBuffer>();
     if (!dma_buffer) {
-      RCLCPP_ERROR(logger_, "Failed to allocate DMA buffer");
+      logger_->error("Failed to allocate DMA buffer");
       return nullptr;
     }
 
@@ -312,7 +322,7 @@ public:
     mmngr_alloc_in_user_ext(
       &memory_id, dma_buffer->size, &physical_addr, &virtual_addr, MMNGR_VA_SUPPORT_CACHED, NULL);
     if (!virtual_addr) {
-      RCLCPP_ERROR(logger_, "Failed to map virtual memory");
+      logger_->error("Failed to map virtual memory");
       return nullptr;
     }
 
@@ -329,7 +339,7 @@ public:
   void free_dma_buffer(std::unique_ptr<DmaBuffer> & dma_buffer)
   {
     if (!dma_buffer) {
-      RCLCPP_DEBUG(logger_, "Attempted to free null DMA buffer");
+      logger_->debug("Attempted to free null DMA buffer");
       return;
     }
     mmngr_free_in_user_ext(dma_buffer->index);
@@ -339,7 +349,7 @@ public:
   void flush_dma_buffer(std::unique_ptr<DmaBuffer> & dma_buffer)
   {
     if (!dma_buffer) {
-      RCLCPP_DEBUG(logger_, "Attempted to flush null DMA buffer");
+      logger_->debug("Attempted to flush null DMA buffer");
       return;
     }
     mmngr_flush(dma_buffer->index, 0, dma_buffer->size);
@@ -351,27 +361,27 @@ public:
 
     rcpputils::fs::path preprocess_path = rcpputils::fs::path(model_path) / "preprocess";
     if (!rcpputils::fs::is_directory(preprocess_path)) {
-      RCLCPP_INFO(logger_, "No preprocess found in %s", model_path.c_str());
+      logger_->info("No preprocess found in %s", model_path.c_str());
       return false;
     }
 
     uint64_t model_size = inspect_model_memory_size(preprocess_path.string());
     uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
     if (start_addr == 0) {
-      RCLCPP_ERROR(logger_, "Failed to get DRPAI start address");
+      logger_->error("Failed to get DRPAI start address");
       return false;
     }
-    RCLCPP_INFO(logger_, "DRPAI preprocess start address: 0x%lX", start_addr);
+    logger_->info("DRPAI preprocess start address: 0x%lX", start_addr);
 
     if (pre_runtime_->Load(preprocess_path.string(), start_addr) != 0) {
-      RCLCPP_ERROR(logger_, "Failed to load preprocess");
+      logger_->error("Failed to load preprocess");
       return false;
     }
 
     drpai_preprocess_loaded_ = true;
 
     preprocess_drp_param_addr_ = inspect_drp_param_offset(preprocess_path.string()) + start_addr;
-    RCLCPP_INFO(logger_, "Preprocess drp_param offset: 0x%lX", preprocess_drp_param_addr_);
+    logger_->info("Preprocess drp_param offset: 0x%lX", preprocess_drp_param_addr_);
 
     return inspect_preprocess_params(preprocess_path.string());
   }
@@ -379,7 +389,7 @@ public:
   void update_preprocess_drp_param()
   {
     if (!drpai_preprocess_loaded_ || preprocess_drp_param_addr_ == 0) {
-      RCLCPP_DEBUG(logger_, "Preprocess not loaded or parameters address not available");
+      logger_->debug("Preprocess not loaded or parameters address not available");
       return;
     }
 
@@ -412,7 +422,7 @@ public:
        crop_height != last_crop_height_ || crop_x != last_crop_x_ || crop_y != last_crop_y_);
 
     if (!params_changed) {
-      RCLCPP_DEBUG(logger_, "Skipping DRP parameter update - values unchanged");
+      logger_->debug("Skipping DRP parameter update - values unchanged");
       return;
     }
 
@@ -424,17 +434,17 @@ public:
     last_crop_x_ = crop_x;
     last_crop_y_ = crop_y;
 
-    RCLCPP_DEBUG(logger_, "-------- Update preprocess DRP parameters --------");
-    RCLCPP_DEBUG(logger_, "Preprocess input dimensions: %dx%d", width, height);
-    RCLCPP_DEBUG(logger_, "Preprocess crop dimensions: %dx%d", crop_width, crop_height);
-    RCLCPP_DEBUG(logger_, "Preprocess crop position: (%d, %d)", crop_x, crop_y);
-    RCLCPP_DEBUG(logger_, "--------------------------------------------------");
+    logger_->debug("-------- Update preprocess DRP parameters --------");
+    logger_->debug("Preprocess input dimensions: %dx%d", width, height);
+    logger_->debug("Preprocess crop dimensions: %dx%d", crop_width, crop_height);
+    logger_->debug("Preprocess crop position: (%d, %d)", crop_x, crop_y);
+    logger_->debug("--------------------------------------------------");
 
     // DRPAI parameter address aligned to 64 bytes
     uint8_t para_data[128];
     if (!Drpai::get_instance().read_block(
           preprocess_drp_param_addr_, para_data, sizeof(para_data))) {
-      RCLCPP_ERROR(logger_, "Failed to read preprocess parameters");
+      logger_->error("Failed to read preprocess parameters");
       return;
     }
 
@@ -483,7 +493,7 @@ public:
     // Write the updated parameters back to DRPAI
     if (!Drpai::get_instance().write_block(
           preprocess_drp_param_addr_, para_data, sizeof(para_data))) {
-      RCLCPP_ERROR(logger_, "Failed to write preprocess parameters");
+      logger_->error("Failed to write preprocess parameters");
     }
   }
 
@@ -533,7 +543,7 @@ public:
       return false;
     }
 
-    RCLCPP_DEBUG(logger_, "Reading preprocess params from %s", param_file_path.c_str());
+    logger_->debug("Reading preprocess params from %s", param_file_path.c_str());
 
     std::string line;
     int64_t input_width = 0;
@@ -553,7 +563,7 @@ public:
               input_width = std::stoll(value_str);
               width_found = true;
             } catch (const std::exception & e) {
-              RCLCPP_ERROR(logger_, "Failed to parse input width: %s", e.what());
+              logger_->error("Failed to parse input width: %s", e.what());
             }
           }
         }
@@ -569,7 +579,7 @@ public:
               input_height = std::stoll(value_str);
               height_found = true;
             } catch (const std::exception & e) {
-              RCLCPP_ERROR(logger_, "Failed to parse input height: %s", e.what());
+              logger_->error("Failed to parse input height: %s", e.what());
             }
           }
         }
@@ -600,13 +610,13 @@ public:
     uint64_t model_size = inspect_model_memory_size(model_path);
     uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
     if (start_addr == 0) {
-      RCLCPP_ERROR(logger_, "Failed to get DRPAI start address");
+      logger_->error("Failed to get DRPAI start address");
       return false;
     }
-    RCLCPP_INFO(logger_, "DRPAI inference start address: 0x%lX", start_addr);
+    logger_->info("DRPAI inference start address: 0x%lX", start_addr);
 
     if (!drp_runtime_->LoadModel(model_path, start_addr)) {
-      RCLCPP_ERROR(logger_, "Failed to load model");
+      logger_->error("Failed to load model");
       return false;
     }
 
@@ -616,7 +626,7 @@ public:
 
   bool load_model(const std::string & model_path)
   {
-    RCLCPP_INFO(logger_, "Loading model from path: %s", model_path.c_str());
+    logger_->info("Loading model from path: %s", model_path.c_str());
 
     // Check if model path exists and is a directory
     if (!rcpputils::fs::exists(model_path) || !rcpputils::fs::is_directory(model_path)) {
@@ -641,11 +651,11 @@ public:
 
     // Load the inference model (this is required)
     if (!load_inference(model_path)) {
-      RCLCPP_ERROR(logger_, "Failed to load inference model");
+      logger_->error("Failed to load inference model");
       return false;
     }
 
-    RCLCPP_INFO(logger_, "Model loaded successfully from: %s", model_path.c_str());
+    logger_->info("Model loaded successfully from: %s", model_path.c_str());
     return true;
   }
 
@@ -690,7 +700,7 @@ public:
     const uint64_t alignment = 0x1000000;
     uint64_t aligned_size = ((total_size + alignment - 1) / alignment) * alignment;
 
-    RCLCPP_INFO(logger_, "Model memory size: 0x%lx (aligned: 0x%lx)", total_size, aligned_size);
+    logger_->info("Model memory size: 0x%lx (aligned: 0x%lx)", total_size, aligned_size);
 
     return aligned_size;
   }
@@ -728,7 +738,7 @@ public:
           out_ptr[j] = convert_float16_to_float32(in_ptr[j]);
         }
       } else {
-        RCLCPP_ERROR(logger_, "Unsupported output tensor data type");
+        logger_->error("Unsupported output tensor data type");
         continue;
       }
 
@@ -770,7 +780,7 @@ public:
     }
 
     output_tensors_ = output_tensors;
-    RCLCPP_DEBUG(logger_, "Generated %zu output tensors", output_tensors_.size());
+    logger_->debug("Generated %zu output tensors", output_tensors_.size());
   }
 
   bool inspect_model_shapes(const std::string & model_path)
@@ -825,7 +835,7 @@ public:
         json_content += line;
       }
 
-      RCLCPP_DEBUG(logger_, "Parsing model info from JSON file: %s", json_path.c_str());
+      logger_->debug("Parsing model info from JSON file: %s", json_path.c_str());
 
       // Parse input index (directly from arg_nodes array)
       std::vector<int> input_indices;
@@ -847,7 +857,7 @@ public:
       }
 
       if (input_indices.empty()) {
-        RCLCPP_ERROR(logger_, "No input indices found in arg_nodes");
+        logger_->error("No input indices found in arg_nodes");
         return false;
       }
 
@@ -891,7 +901,7 @@ public:
                 try {
                   subarray_values.push_back(std::stoi(value));
                 } catch (const std::exception & e) {
-                  RCLCPP_ERROR(logger_, "Failed to parse head value: %s", e.what());
+                  logger_->error("Failed to parse head value: %s", e.what());
                 }
               }
             }
@@ -920,7 +930,7 @@ public:
       }
 
       if (output_indices.empty()) {
-        RCLCPP_ERROR(logger_, "No output indices found in heads");
+        logger_->error("No output indices found in heads");
         return false;
       }
 
@@ -991,7 +1001,7 @@ public:
               // Map max output node index to the last shape in the array
               if (max_output_idx >= 0 && max_output_idx != shapes_count - 1) {
                 shape_correction = (shapes_count - 1) - max_output_idx;
-                RCLCPP_DEBUG(logger_, "Output shape correction: %d", shape_correction);
+                logger_->debug("Output shape correction: %d", shape_correction);
               }
 
               // Process input shapes - NO CORRECTION (use original indices)
@@ -1008,7 +1018,7 @@ public:
                   }
                   shape_str += "]";
 
-                  RCLCPP_INFO(logger_, "Model input shape: %s", shape_str.c_str());
+                  logger_->info("Model input shape: %s", shape_str.c_str());
                   break;  // Only use the first input for now
                 }
               }
@@ -1037,7 +1047,7 @@ public:
                   }
                   shape_str += "]";
 
-                  RCLCPP_INFO(logger_, "Model output %zu shape: %s", i, shape_str.c_str());
+                  logger_->info("Model output %zu shape: %s", i, shape_str.c_str());
                   RCLCPP_DEBUG(
                     logger_, "Output index %d (corrected %d) shape: %s", output_idx, corrected_idx,
                     shape_str.c_str());
@@ -1052,7 +1062,7 @@ public:
 
       return !shape_info_.input_shape.empty() && !shape_info_.output_shapes.empty();
     } catch (const std::exception & e) {
-      RCLCPP_ERROR(logger_, "Error parsing model JSON: %s", e.what());
+      logger_->error("Error parsing model JSON: %s", e.what());
       return false;
     }
   }
@@ -1062,7 +1072,7 @@ public:
   {
     // Check if input is valid
     if (im.empty() || roi.width <= 0 || roi.height <= 0 || target_aspect_ratio <= 0) {
-      RCLCPP_ERROR(logger_, "Invalid input parameters for ROI aspect ratio adjustment");
+      logger_->error("Invalid input parameters for ROI aspect ratio adjustment");
       return std::make_tuple(cv::Mat(), 1.0f, cv::Rect(0, 0, 0, 0), 1.0f, false);
     }
 
@@ -1127,7 +1137,7 @@ public:
     cv::Rect image_bounds(0, 0, working_image.cols, working_image.rows);
     if ((adjusted_roi & image_bounds) != adjusted_roi) {
       sw_crop = true;
-      RCLCPP_DEBUG(logger_, "Adjusted ROI is outside image bounds, S/W cropping needed");
+      logger_->debug("Adjusted ROI is outside image bounds, S/W cropping needed");
     }
 
     // If the adjusted ROI is outside the image bounds, we need to s/w crop it
@@ -1486,8 +1496,6 @@ std::vector<cv::Mat> BaseModel::inference(const cv::Mat & processed)
 }
 
 bool BaseModel::is_preprocess_loaded() const { return pimpl_->drpai_preprocess_loaded_; }
-
-rclcpp::Logger & BaseModel::get_logger() const { return pimpl_->logger_; }
 
 // Add the letterbox implementation here, outside of the Impl class
 std::tuple<cv::Mat, float, cv::Rect> BaseModel::letterbox(

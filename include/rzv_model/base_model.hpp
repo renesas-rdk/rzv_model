@@ -17,9 +17,12 @@
 #pragma once
 
 #include <opencv2/opencv.hpp>
-#include <rclcpp/rclcpp.hpp>
 #include <string>
 #include <vector>
+
+#include "spdlog/cfg/env.h"
+#include "spdlog/sinks/stdout_color_sinks.h"
+#include "spdlog/spdlog.h"
 
 namespace rzv_model
 {
@@ -117,10 +120,40 @@ protected:
     const cv::Scalar & color = cv::Scalar(114, 114, 114), bool center_align = true,
     bool do_resize = true);
   bool is_preprocess_loaded() const;
-  rclcpp::Logger & get_logger() const;
   void set_padding_color(const cv::Scalar & color);
   cv::Point2f map_coordinates_to_original(const cv::Point2f & point);
   cv::Size2f map_size_to_original(const cv::Size2f & size);
+
+  // Logger wrapper methods
+  // ERROR level
+  template <typename... Args>
+  void MODEL_ERROR(fmt::format_string<Args...> fmt, Args &&... args)
+  {
+    logger()->error(fmt, std::forward<Args>(args)...);
+  }
+
+  // WARN level
+  template <typename... Args>
+  void MODEL_WARN(fmt::format_string<Args...> fmt, Args &&... args)
+  {
+    logger()->warn(fmt, std::forward<Args>(args)...);
+  }
+
+  // INFO level
+  template <typename... Args>
+  void MODEL_INFO(fmt::format_string<Args...> fmt, Args &&... args)
+  {
+    logger()->info(fmt, std::forward<Args>(args)...);
+  }
+
+  // DEBUG level
+  template <typename... Args>
+  void MODEL_DEBUG(fmt::format_string<Args...> fmt, Args &&... args)
+  {
+    logger()->debug(fmt, std::forward<Args>(args)...);
+  }
+
+  std::shared_ptr<spdlog::logger> logger() const;
 
 private:
   class Impl;
