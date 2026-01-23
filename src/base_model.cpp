@@ -1438,7 +1438,7 @@ cv::Mat BaseModel::software_preprocess(
   float ratio;
   cv::Rect padding;
   cv::Mat img_resized;
-  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size);
+  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size, pimpl_->padding_color_);
 
   // Normalize image
   if (imagenet_preprocess) {
