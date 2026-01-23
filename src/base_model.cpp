@@ -72,6 +72,9 @@ public:
     if (!logger_) {
       // The logger was not registered, so need do it.
       logger_ = spdlog::stdout_color_mt("Model");
+
+      // Set default to info
+      logger_->set_level(spdlog::level::info);
     }
 
     // Load levels from environment first
