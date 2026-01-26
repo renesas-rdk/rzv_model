@@ -155,7 +155,7 @@ public:
       if (model_size > 0 && (current_start_addr_ + model_size <= max_start_addr_))
         current_start_addr_ += model_size;
       else
-        return 0;
+        return UINT64_MAX;  // Indicate buffer overflow
 
       return return_addr;
     }
@@ -373,6 +373,10 @@ public:
     uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
     if (start_addr == 0) {
       logger_->error("Failed to get DRPAI start address");
+      return false;
+    } else if (start_addr == UINT64_MAX) {
+      logger_->error("DRPAI memory buffer overflow when allocating for preprocess");
+      logger_->error("Please update the DRPAI memory settings in the device tree");
       return false;
     }
     logger_->info("DRPAI preprocess start address: 0x{}", start_addr);
@@ -610,6 +614,10 @@ public:
     uint64_t start_addr = Drpai::get_instance().get_start_addr(model_size);
     if (start_addr == 0) {
       logger_->error("Failed to get DRPAI start address");
+      return false;
+    } else if (start_addr == UINT64_MAX) {
+      logger_->error("DRPAI memory buffer overflow when allocating for preprocess");
+      logger_->error("Please update the DRPAI memory settings in the device tree");
       return false;
     }
     logger_->info("DRPAI inference start address: 0x{}", start_addr);
