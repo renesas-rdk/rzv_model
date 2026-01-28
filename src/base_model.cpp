@@ -1427,17 +1427,30 @@ cv::Mat BaseModel::software_preprocess(
   const ModelInput & input, bool imagenet_preprocess, std::vector<float> mean,
   std::vector<float> std)
 {
-  // Extract the ROI
-  cv::Mat img = input.original_image(input.roi).clone();
   cv::Size target_size(get_shape_info().input_width(), get_shape_info().input_height());
+
+  // Adjust ROI for YUV422 format (x and width must be even)
+  cv::Rect safe_roi = input.roi;
+  if (input.original_image.type() == CV_8UC2) {
+    // YUV422: 2 pixels share U,V, so x must be even
+    if (safe_roi.x % 2 != 0) {
+      safe_roi.x += 1;
+      safe_roi.width -= 1;
+    }
+    // Width should also be even
+    if (safe_roi.width % 2 != 0) {
+      safe_roi.width -= 1;
+    }
+  }
+
+  // Extract the ROI
+  cv::Mat img = input.original_image(safe_roi).clone();
 
   // Convert from YUV422 (YUYV) to RGB if needed
   cv::Mat rgb_img;
   if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
   {
-    cv::Mat bgr_img;
-    cv::cvtColor(img, bgr_img, cv::COLOR_YUV2BGR_YUYV);
-    cv::cvtColor(bgr_img, rgb_img, cv::COLOR_BGR2RGB);
+    cv::cvtColor(img, rgb_img, cv::COLOR_YUV2RGB_YUYV);
   } else if (img.type() == CV_8UC3) {
     cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
   } else {
