@@ -1400,6 +1400,7 @@ cv::Mat BaseModel::preprocess(const ModelInput & input)
     uint32_t output_size;
     s_preproc_param_t in_param;
     in_param.pre_in_addr = dma_buffer->physical_address;
+    in_param.input_copy_enabled = false;
     if (pimpl_->pre_runtime_->Pre(&in_param, &output_data, &output_size) > 0) {
       MODEL_WARN(
         "Hardware preprocessing failed, falling back to model-specific software preprocessing");
