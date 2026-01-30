@@ -1,10 +1,14 @@
 # RZV Model
 
-A C++ package providing AI model abstractions and implementations for Renesas RZ/V MPU platforms. This package implements various models for computer vision tasks using the DRP-AI accelerator.
+A C++ package providing AI model abstractions and implementations for Renesas RZ/V MPU platforms.
 
 ## Overview
 
 This package serves as a base model framework, offering shared components and utilities for developing and extending additional models.
+
+Implements a base-model framework with shared components for building and extending AI models, using DRP-AI acceleration to enable high power‑efficiency inference that current AI technology cannot support.
+
+DRP-AI consists of AI-MAC (multiply-accumulate processor) and DRP (reconfigurable processor). AI processing can be executed at high speed by assigning AI-MAC for operations on the convolution layer and fully connected layer, and DRP for other complex processing such as preprocessing and pooling layer.
 
 ## Features
 
@@ -65,13 +69,43 @@ private:
 };
 ```
 
+### Model Logging
+
+This package provides logging function to facilitate debugging and information output at runtime with [spdlog library](https://github.com/gabime/spdlog).
+
+By default, the logging level is set to `info`. You can change the logging level by setting the `SPDLOG_LEVEL` environment variable to one of the following levels: `trace`, `debug`, `info`, `warn`, `err`, `critical`, or `off`.
+
+For example, to set the logging level to `debug`, you can use the following command in your terminal before running your application:
+
+```bash
+export SPDLOG_LEVEL=debug
+```
+
+The following code snippet demonstrates how to use the logging functionality:
+
+```cpp
+#include "rzv_model/base_model.hpp"
+
+MODEL_INFO("This is an info message.");
+// Output: [info] This is an info message.
+
+MODEL_DEBUG("This is a debug message with value: {}", 42);
+// Output: [debug] This is a debug message with value: 42
+
+MODEL_WARN("This is a warning message with more details: {}", "additional info");
+// Output: [warning] This is a warning message with more details: additional info
+
+MODEL_ERROR("This is an error message with error code: {}", -1);
+// Output: [error] This is an error message with error code: -1
+```
+
 ## ROS2 Integration
 This package optionally provides a CMake integration module to simplify usage in ROS2
 packages. When enabled, the exported CMake files allow other ROS2 nodes to link against
 this model framework using `find_package(rzv_model)` and `ament_target_dependencies`.
 
 It can also be built as a standalone C++ library using
-make or CMake when ROS2 dependencies (ament and other ROS packages) are removed.
+make or CMake when ROS2 dependencies.
 
 ## Dependencies
 
