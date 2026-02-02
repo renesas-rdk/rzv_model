@@ -23,17 +23,23 @@ namespace rzv_model
 
 cv::Mat Utils::bgr_to_yuv422(const cv::Mat & bgr_image, YUV422Format format)
 {
+  // Pad width if odd
+  cv::Mat input = bgr_image;
+  if (input.cols % 2 != 0) {
+    cv::copyMakeBorder(input, input, 0, 0, 0, 1, cv::BORDER_REPLICATE);
+  }
+
   // Convert BGR to YUV (I420/YUV420p)
   cv::Mat yuv;
-  cv::cvtColor(bgr_image, yuv, cv::COLOR_BGR2YUV);
+  cv::cvtColor(input, yuv, cv::COLOR_BGR2YUV);
 
   // Create YUV422 format image
-  cv::Mat yuv422 = cv::Mat(bgr_image.rows, bgr_image.cols, CV_8UC2);
+  cv::Mat yuv422 = cv::Mat(input.rows, input.cols, CV_8UC2);
 
-  for (int i = 0; i < bgr_image.rows; i++) {
-    for (int j = 0; j < bgr_image.cols; j += 2) {
+  for (int i = 0; i < input.rows; i++) {
+    for (int j = 0; j < input.cols; j += 2) {
       // For each 2x1 block of pixels
-      if (j + 1 < bgr_image.cols) {
+      if (j + 1 < input.cols) {
         if (format == YUV422Format::YUYV) {
           // YUYV format (Y0, U0, Y1, V0)
           yuv422.at<cv::Vec2b>(i, j)[0] = yuv.at<cv::Vec3b>(i, j)[0];          // Y0
@@ -56,21 +62,27 @@ cv::Mat Utils::bgr_to_yuv422(const cv::Mat & bgr_image, YUV422Format format)
 
 cv::Mat Utils::rgba_to_yuv422(const cv::Mat & rgba_image, YUV422Format format)
 {
+  // Pad width if odd
+  cv::Mat input = rgba_image;
+  if (input.cols % 2 != 0) {
+    cv::copyMakeBorder(input, input, 0, 0, 0, 1, cv::BORDER_REPLICATE);
+  }
+
   // First convert RGBA to RGB by dropping the alpha channel
   cv::Mat rgb_image;
-  cv::cvtColor(rgba_image, rgb_image, cv::COLOR_RGBA2RGB);
+  cv::cvtColor(input, rgb_image, cv::COLOR_RGBA2RGB);
 
   // Then convert RGB to YUV
   cv::Mat yuv;
   cv::cvtColor(rgb_image, yuv, cv::COLOR_RGB2YUV);
 
   // Create YUV422 format image
-  cv::Mat yuv422 = cv::Mat(rgba_image.rows, rgba_image.cols, CV_8UC2);
+  cv::Mat yuv422 = cv::Mat(input.rows, input.cols, CV_8UC2);
 
-  for (int i = 0; i < rgba_image.rows; i++) {
-    for (int j = 0; j < rgba_image.cols; j += 2) {
+  for (int i = 0; i < input.rows; i++) {
+    for (int j = 0; j < input.cols; j += 2) {
       // For each 2x1 block of pixels
-      if (j + 1 < rgba_image.cols) {
+      if (j + 1 < input.cols) {
         if (format == YUV422Format::YUYV) {
           // YUYV format (Y0, U0, Y1, V0)
           yuv422.at<cv::Vec2b>(i, j)[0] = yuv.at<cv::Vec3b>(i, j)[0];          // Y0
