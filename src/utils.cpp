@@ -120,6 +120,7 @@ std::vector<int> Utils::non_maximum_suppression_batched(
     cls_scores.clear();
     cls_indices.clear();
 
+    // Collect boxes, scores, and indices for the current class
     for (size_t i = 0; i < boxes.size(); ++i) {
       if (class_ids[i] == class_id && scores[i] >= score_threshold) {
         cls_boxes.emplace_back(boxes[i].x, boxes[i].y, boxes[i].width, boxes[i].height);
@@ -128,6 +129,46 @@ std::vector<int> Utils::non_maximum_suppression_batched(
       }
     }
 
+    // Apply NMS for axis-aligned bounding boxes for the current class
+    if (!cls_boxes.empty()) {
+      std::vector<int> nms_indices;
+      cv::dnn::NMSBoxes(cls_boxes, cls_scores, 0.0f, iou_threshold, nms_indices);
+      for (int nms_idx : nms_indices) {
+        indices.push_back(cls_indices[nms_idx]);
+      }
+    }
+  }
+
+  return indices;
+}
+
+std::vector<int> Utils::non_maximum_suppression_batched(
+  const std::vector<cv::RotatedRect> & boxes, const std::vector<float> & scores,
+  const std::vector<int> & class_ids, float score_threshold, float iou_threshold)
+{
+  if (boxes.empty()) return {};
+
+  std::vector<int> indices;
+  std::vector<cv::RotatedRect> cls_boxes;
+  std::vector<float> cls_scores;
+  std::vector<int> cls_indices;
+
+  // Group indices by class and directly apply NMS for each class
+  for (int class_id : std::set<int>(class_ids.begin(), class_ids.end())) {
+    cls_boxes.clear();
+    cls_scores.clear();
+    cls_indices.clear();
+
+    // Collect boxes, scores, and indices for the current class
+    for (size_t i = 0; i < boxes.size(); ++i) {
+      if (class_ids[i] == class_id && scores[i] >= score_threshold) {
+        cls_boxes.push_back(boxes[i]);
+        cls_scores.push_back(scores[i]);
+        cls_indices.push_back(static_cast<int>(i));
+      }
+    }
+
+    // Apply NMS for oriented boxes of the current class
     if (!cls_boxes.empty()) {
       std::vector<int> nms_indices;
       cv::dnn::NMSBoxes(cls_boxes, cls_scores, 0.0f, iou_threshold, nms_indices);
