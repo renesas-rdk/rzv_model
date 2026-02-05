@@ -103,94 +103,36 @@ cv::Mat Utils::rgba_to_yuv422(const cv::Mat & rgba_image, YUV422Format format)
   return yuv422;
 }
 
-float Utils::calculate_iou(const cv::Rect2f & rect1, const cv::Rect2f & rect2)
+std::vector<int> Utils::non_maximum_suppression_batched(
+  const std::vector<cv::Rect2f> & boxes, const std::vector<float> & scores,
+  const std::vector<int> & class_ids, float score_threshold, float iou_threshold)
 {
-  float x_left = std::max(rect1.x, rect2.x);
-  float y_top = std::max(rect1.y, rect2.y);
-  float x_right = std::min(rect1.x + rect1.width, rect2.x + rect2.width);
-  float y_bottom = std::min(rect1.y + rect1.height, rect2.y + rect2.height);
+  if (boxes.empty()) return {};
 
-  if (x_right < x_left || y_bottom < y_top) return 0.0f;  // No intersection
-
-  float intersection_area = (x_right - x_left) * (y_bottom - y_top);
-  float area1 = rect1.width * rect1.height;
-  float area2 = rect2.width * rect2.height;
-
-  return intersection_area / (area1 + area2 - intersection_area);
-}
-
-std::vector<int> Utils::non_maximum_suppression(
-  const std::vector<cv::Rect2f> & boxes, const std::vector<float> & scores, float score_threshold,
-  float iou_threshold)
-{
-  // Resulting indices of kept boxes
   std::vector<int> indices;
+  std::vector<cv::Rect2d> cls_boxes;
+  std::vector<float> cls_scores;
+  std::vector<int> cls_indices;
 
-  // Return empty result if no boxes
-  if (boxes.empty()) return indices;
+  // Group indices by class and directly apply NMS for each class
+  for (int class_id : std::set<int>(class_ids.begin(), class_ids.end())) {
+    cls_boxes.clear();
+    cls_scores.clear();
+    cls_indices.clear();
 
-  // Filter and collect score-index pairs that meet the threshold
-  std::vector<std::pair<float, int>> score_index_pairs;
-  score_index_pairs.reserve(scores.size());  // Pre-allocate memory
-  for (size_t i = 0; i < scores.size(); ++i) {
-    if (scores[i] >= score_threshold) {
-      score_index_pairs.push_back({scores[i], static_cast<int>(i)});
-    }
-  }
-
-  // Early return if no boxes pass the score threshold
-  if (score_index_pairs.empty()) return indices;
-
-  // Early return if only one box passes the score threshold
-  if (score_index_pairs.size() == 1) {
-    indices.push_back(score_index_pairs[0].second);
-    return indices;
-  }
-
-  // Sort by score in descending order
-  std::sort(
-    score_index_pairs.begin(), score_index_pairs.end(),
-    [](const std::pair<float, int> & a, const std::pair<float, int> & b) {
-      return a.first > b.first;
-    });
-
-  // Pre-allocate memory for results (assuming we'll keep some percentage of boxes)
-  indices.reserve(score_index_pairs.size() / 2);
-
-  // Apply NMS - only use is_suppressed for filtered boxes
-  std::vector<bool> is_suppressed(score_index_pairs.size(), false);
-  for (size_t i = 0; i < score_index_pairs.size(); ++i) {
-    int idx_i = score_index_pairs[i].second;
-
-    // Skip if already suppressed
-    if (is_suppressed[i])  // Use i instead of idx_i (faster array lookup)
-      continue;
-
-    // Keep this box
-    indices.push_back(idx_i);
-
-    const cv::Rect2f & rect_i = boxes[idx_i];
-
-    // Suppress boxes with lower scores that have high IoU with this box
-    for (size_t j = i + 1; j < score_index_pairs.size(); ++j) {
-      // Skip if already suppressed
-      if (is_suppressed[j])  // Use j instead of idx_j (faster array lookup)
-        continue;
-
-      int idx_j = score_index_pairs[j].second;
-      const cv::Rect2f & rect_j = boxes[idx_j];
-
-      // Quick rejection test - check if boxes are far apart
-      if (
-        rect_i.x > rect_j.x + rect_j.width || rect_j.x > rect_i.x + rect_i.width ||
-        rect_i.y > rect_j.y + rect_j.height || rect_j.y > rect_i.y + rect_i.height) {
-        continue;  // No overlap, skip IoU calculation
+    for (size_t i = 0; i < boxes.size(); ++i) {
+      if (class_ids[i] == class_id && scores[i] >= score_threshold) {
+        cls_boxes.emplace_back(boxes[i].x, boxes[i].y, boxes[i].width, boxes[i].height);
+        cls_scores.push_back(scores[i]);
+        cls_indices.push_back(static_cast<int>(i));
       }
+    }
 
-      // Calculate IoU and suppress if higher than threshold
-      float iou = calculate_iou(rect_i, rect_j);
-      if (iou > iou_threshold) {
-        is_suppressed[j] = true;  // Mark using j instead of idx_j
+    if (!cls_boxes.empty()) {
+      std::vector<int> nms_indices;
+      cv::dnn::NMSBoxes(cls_boxes, cls_scores, 0.0f, iou_threshold, nms_indices);
+      for (int nms_idx : nms_indices) {
+        indices.push_back(cls_indices[nms_idx]);
       }
     }
   }

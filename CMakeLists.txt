@@ -9,7 +9,7 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
-find_package(OpenCV REQUIRED COMPONENTS core imgproc)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn)
 find_package(spdlog REQUIRED)
 find_package(fmt REQUIRED)
 
