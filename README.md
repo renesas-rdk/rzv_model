@@ -99,6 +99,17 @@ MODEL_ERROR("This is an error message with error code: {}", -1);
 // Output: [error] This is an error message with error code: -1
 ```
 
+### Model benchmarking
+
+The result of inference contains the time taken for each stage of the model execution, which can be used for benchmarking and performance analysis.
+
+```cpp
+auto result = model->run<rzv_model::DetectionResult>(input);
+std::cout << "Preprocessing time: " << result->preprocess_ms << " ms" << std::endl;
+std::cout << "Inference time: " << result->inference_ms << " ms" << std::endl;
+std::cout << "Postprocessing time: " << result->postprocess_ms << " ms" << std::endl;
+```
+
 ## ROS2 Integration
 This package optionally provides a CMake integration module to simplify usage in ROS2
 packages. When enabled, the exported CMake files allow other ROS2 nodes to link against
