@@ -2,16 +2,14 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>rzv_model</name>
-  <version>0.1.0</version>
-  <description>AI model for Renesas RZV MPU</description>
+  <version>1.0.0</version>
+  <description>A C++ package providing AI model abstractions and implementations for Renesas RZ/V MPU platforms</description>
   <maintainer email="baoan.du.xj@renesas.com">Baoan Du</maintainer>
+  <maintainer email="dat.nguyen.dn@bp.renesas.com">Dat Nguyen</maintainer>
+  <maintainer email="cong.nguyen.zn@renesas.com">Cong Nguyen</maintainer>
   <license>Apache License 2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
-
-  <depend>rclcpp</depend>
-  <depend>ament_index_cpp</depend>
-  <depend>geometry_msgs</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

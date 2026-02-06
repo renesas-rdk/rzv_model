@@ -17,9 +17,12 @@
 #pragma once
 
 #include <opencv2/opencv.hpp>
-#include <rclcpp/rclcpp.hpp>
 #include <string>
 #include <vector>
+
+#include "spdlog/cfg/env.h"
+#include "spdlog/sinks/stdout_color_sinks.h"
+#include "spdlog/spdlog.h"
 
 namespace rzv_model
 {
@@ -33,6 +36,9 @@ struct ModelResult
 {
   virtual ~ModelResult() = default;
   float score = 0.0f;
+  float preprocess_ms = 0.0f;
+  float inference_ms = 0.0f;
+  float postprocess_ms = 0.0f;
 };
 struct KeyPoint
 {
@@ -100,18 +106,54 @@ protected:
 
   virtual cv::Mat preprocess(const ModelInput & input);
   virtual cv::Mat fallback_preprocess(const ModelInput & input);
+  virtual cv::Mat software_preprocess(
+    const ModelInput & input, bool imagenet_preprocess = true,
+    const std::vector<float> mean = {0.485f, 0.456f, 0.406f},  // Mean for ImageNet models
+    const std::vector<float> std = {
+      0.229f, 0.224f, 0.225f});  // Standard deviation for ImageNet models
   virtual std::vector<cv::Mat> inference(const cv::Mat & processed);
   virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat> & output_tensors) = 0;
 
   std::unique_ptr<ModelResult> predict(const ModelInput & input);
-  cv::Mat software_preprocess(const ModelInput & input, bool imagenet_preprocess = true);
   std::tuple<cv::Mat, float, cv::Rect> letterbox(
     const cv::Mat & im, const cv::Size & new_shape = cv::Size(640, 480),
     const cv::Scalar & color = cv::Scalar(114, 114, 114), bool center_align = true,
     bool do_resize = true);
   bool is_preprocess_loaded() const;
-  rclcpp::Logger & get_logger() const;
+  void set_padding_color(const cv::Scalar & color);
   cv::Point2f map_coordinates_to_original(const cv::Point2f & point);
+  cv::Size2f map_size_to_original(const cv::Size2f & size);
+
+  // Logger wrapper methods
+  // ERROR level
+  template <typename... Args>
+  void MODEL_ERROR(fmt::format_string<Args...> fmt, Args &&... args)
+  {
+    logger()->error(fmt, std::forward<Args>(args)...);
+  }
+
+  // WARN level
+  template <typename... Args>
+  void MODEL_WARN(fmt::format_string<Args...> fmt, Args &&... args)
+  {
+    logger()->warn(fmt, std::forward<Args>(args)...);
+  }
+
+  // INFO level
+  template <typename... Args>
+  void MODEL_INFO(fmt::format_string<Args...> fmt, Args &&... args)
+  {
+    logger()->info(fmt, std::forward<Args>(args)...);
+  }
+
+  // DEBUG level
+  template <typename... Args>
+  void MODEL_DEBUG(fmt::format_string<Args...> fmt, Args &&... args)
+  {
+    logger()->debug(fmt, std::forward<Args>(args)...);
+  }
+
+  std::shared_ptr<spdlog::logger> & logger() const;
 
 private:
   class Impl;

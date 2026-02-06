@@ -1,13 +1,14 @@
 # RZV Model
 
-A ROS2 package providing AI model abstractions and implementations for Renesas RZ/V MPU platforms. This package implements various models for computer vision tasks using the DRP-AI accelerator.
+A C++ package providing AI model abstractions and implementations for Renesas RZ/V MPU platforms.
 
 ## Overview
 
-This package provides a collection of AI models and a base framework for:
-- Object Detection (YOLOX based models)
-- Pose Estimation (HRNetV2, RTMPose based models)
-- Hand Landmark Detection (MediaPipe, HRNetV2, RTMPose based models)
+This package serves as a base model framework, offering shared components and utilities for developing and extending additional models.
+
+Implements a base-model framework with shared components for building and extending AI models, using DRP-AI acceleration to enable high power‑efficiency inference that current AI technology cannot support.
+
+DRP-AI consists of AI-MAC (multiply-accumulate processor) and DRP (reconfigurable processor). AI processing can be executed at high speed by assigning AI-MAC for operations on the convolution layer and fully connected layer, and DRP for other complex processing such as preprocessing and pooling layer.
 
 ## Features
 
@@ -16,23 +17,6 @@ This package provides a collection of AI models and a base framework for:
 - Common preprocessing and postprocessing utilities
 - DRP-AI runtime integration
 - Support for YUV422 and RGB image formats
-
-### Implemented Models
-
-#### Object Detection Models
-- YOLOX Base Model
-- YOLOX Hand Detection
-- YOLOX Pascal VOC Detection
-- Gold YOLOX Hand Detection
-- YOLOv8 Base Model
-- YOLOv8n Rock-Paper-Scissors Gesture Detection
-
-#### Pose Estimation Models
-- HRNetV2 Base Model
-- HRNetV2 Hand Landmark Model
-- RTMPose Base Model
-- RTMPose Hand Model
-- MediaPipe Hand Landmark Model
 
 ## Architecture
 
@@ -45,20 +29,97 @@ The package follows a modular architecture:
 
 ### Model Loading and Inference
 ```cpp
-// Example using HRNetV2 Hand Landmark model
-auto model = std::make_unique<rzv_model::HRNetV2HandLandmarkModel>();
-model->load(model_path);
 
-// Prepare input
-rzv_model::ModelInput input{image, roi};
+// Detection is a generic data structure representing the output
+// of any custom detection model.
+struct Detection
+{
+    // Custom model output should be defined here by the user.
+};
 
-// Run inference
-auto result = model->run<rzv_model::KeyPointResult>(input);
+struct DetectionResult : public ModelResult
+{
+  std::vector<Detection> detections;
+};
+
+class CustomModel : public BaseModel
+{
+public:
+  CustomModel();
+  virtual ~CustomModel();
+  // Usage example for any custom model in this framework:
+  //
+  // 1. Recommended: typed inference using the templated run() API
+  //      auto result = model->run<rzv_model::DetectionResult>(input);
+  //
+  // 2. Generic usage through BaseModel pointer:
+  //      auto base = model->run(input);
+  //      auto typed = dynamic_cast<rzv_model::DetectionResult*>(base.get());
+  //
+  // All custom models follow this same execution pattern.
+
+protected:
+  cv::Mat preprocess(const ModelInput & input) override;
+  cv::Mat fallback_preprocess(const ModelInput & input) override;
+  std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat> & output_tensors) override;
+
+private:
+  class Impl;
+  std::unique_ptr<Impl> pimpl_;
+};
 ```
+
+### Model Logging
+
+This package provides logging function to facilitate debugging and information output at runtime with [spdlog library](https://github.com/gabime/spdlog).
+
+By default, the logging level is set to `info`. You can change the logging level by setting the `SPDLOG_LEVEL` environment variable to one of the following levels: `trace`, `debug`, `info`, `warn`, `err`, `critical`, or `off`.
+
+For example, to set the logging level to `debug`, you can use the following command in your terminal before running your application:
+
+```bash
+export SPDLOG_LEVEL=debug
+```
+
+The following code snippet demonstrates how to use the logging functionality:
+
+```cpp
+#include "rzv_model/base_model.hpp"
+
+MODEL_INFO("This is an info message.");
+// Output: [info] This is an info message.
+
+MODEL_DEBUG("This is a debug message with value: {}", 42);
+// Output: [debug] This is a debug message with value: 42
+
+MODEL_WARN("This is a warning message with more details: {}", "additional info");
+// Output: [warning] This is a warning message with more details: additional info
+
+MODEL_ERROR("This is an error message with error code: {}", -1);
+// Output: [error] This is an error message with error code: -1
+```
+
+### Model benchmarking
+
+The result of inference contains the time taken for each stage of the model execution, which can be used for benchmarking and performance analysis.
+
+```cpp
+auto result = model->run<rzv_model::DetectionResult>(input);
+std::cout << "Preprocessing time: " << result->preprocess_ms << " ms" << std::endl;
+std::cout << "Inference time: " << result->inference_ms << " ms" << std::endl;
+std::cout << "Postprocessing time: " << result->postprocess_ms << " ms" << std::endl;
+```
+
+## ROS2 Integration
+This package optionally provides a CMake integration module to simplify usage in ROS2
+packages. When enabled, the exported CMake files allow other ROS2 nodes to link against
+this model framework using `find_package(rzv_model)` and `ament_target_dependencies`.
+
+It can also be built as a standalone C++ library using
+make or CMake when ROS2 dependencies.
 
 ## Dependencies
 
-- ROS2
 - OpenCV
 - Renesas DRP-AI Runtime
 - Memory Manager (MMNgr)
