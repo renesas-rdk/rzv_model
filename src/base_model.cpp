@@ -25,6 +25,8 @@
 #include <opencv2/opencv.hpp>
 #include <string>
 
+#include "rzv_model/drp_scheduler.hpp"
+
 // Renesas specific
 #include <linux/drpai.h>
 #ifdef __cplusplus
@@ -1231,16 +1233,15 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
     return nullptr;
   }
 
-  // Preprocess the input image and time it
-  auto start = std::chrono::high_resolution_clock::now();
+  // Submit preprocess + inference to the DRP scheduler (serialized hardware access).
+  // This blocks until the worker thread completes DRP work.
+  auto drp_result = DrpScheduler::get_instance().submit_drp_work(this, input);
 
-  cv::Mat processed = this->preprocess(input);
+  float preprocess_time_ms = drp_result.preprocess_ms;
+  float inference_time_ms = drp_result.inference_ms;
 
-  auto end = std::chrono::high_resolution_clock::now();
-  float preprocess_time_ms = std::chrono::duration<float, std::milli>(end - start).count();
-
-  if (processed.empty()) {
-    MODEL_ERROR("Preprocessing failed, returning empty tensor");
+  if (!drp_result.success) {
+    MODEL_ERROR("DRP preprocessing or inference failed");
     return nullptr;
   }
 
@@ -1287,34 +1288,14 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
     "Software preprocessing: {}", pimpl_->transform_params_.sw_preprocess ? "true" : "false");
   MODEL_DEBUG("------------------------------------------");
 
-  // Output first 256 input tensor values
-  MODEL_DEBUG("Input tensor values: {}", [&processed]() {
-    std::string values = "";
-    const int max_values = 64;
-    const float * tensor_data = processed.ptr<float>();
-    // Cast both to the same type (size_t) for std::min
-    for (size_t i = 0; i < std::min(static_cast<size_t>(max_values), processed.total()); i++) {
-      values += std::to_string(tensor_data[i]);
-      if (i < std::min(static_cast<size_t>(max_values), processed.total()) - 1) values += ", ";
-    }
-    return values;
-  }());
+  auto & output_tensors = drp_result.output_tensors;
 
-  // Run inference and time it
-  start = std::chrono::high_resolution_clock::now();
-
-  auto output_tensors = this->inference(processed);
-
-  end = std::chrono::high_resolution_clock::now();
-  float inference_time_ms = std::chrono::duration<float, std::milli>(end - start).count();
-
-  // Output first 256 output tensor values
+  // Output first 64 output tensor values
   for (size_t i = 0; i < output_tensors.size(); i++) {
     MODEL_DEBUG("Output tensor {} values: {}", i, [&output_tensors, i]() {
       std::string values = "";
       const int max_values = 64;
       const float * tensor_data = output_tensors[i].ptr<float>();
-      // Cast both to the same type (size_t) for std::min
       for (size_t j = 0; j < std::min(static_cast<size_t>(max_values), output_tensors[i].total());
            j++) {
         values += std::to_string(tensor_data[j]);
@@ -1325,13 +1306,14 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
     }());
   }
 
-  // Postprocess the output tensors and time it
-  start = std::chrono::high_resolution_clock::now();
+  // Postprocess runs on the caller's thread (CPU-only) — pipelined with next DRP job
+  auto postprocess_start = std::chrono::high_resolution_clock::now();
 
   std::unique_ptr<ModelResult> output_result = this->postprocess(output_tensors);
 
-  end = std::chrono::high_resolution_clock::now();
-  float postprocess_time_ms = std::chrono::duration<float, std::milli>(end - start).count();
+  auto postprocess_end = std::chrono::high_resolution_clock::now();
+  float postprocess_time_ms =
+    std::chrono::duration<float, std::milli>(postprocess_end - postprocess_start).count();
 
   // Store timing information
   if (output_result) {

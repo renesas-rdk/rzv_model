@@ -20,6 +20,7 @@ add_library(${PROJECT_NAME} SHARED
   src/platform/MeraDrpRuntimeWrapper.cpp
   src/platform/PreRuntimeV2H.cpp
   src/base_model.cpp
+  src/drp_scheduler.cpp
   src/utils.cpp
 )
 
