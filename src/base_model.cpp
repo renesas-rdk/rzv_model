@@ -1290,6 +1290,20 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
 
   auto & output_tensors = drp_result.output_tensors;
 
+  // Output first 64 input tensor values
+  MODEL_DEBUG("Input tensor values: {}", [&drp_result]() {
+    std::string values = "";
+    const int max_values = 64;
+    const cv::Mat & processed = drp_result.preprocessed;
+    const float * tensor_data = processed.ptr<float>();
+    const size_t n = std::min(static_cast<size_t>(max_values), processed.total());
+    for (size_t i = 0; i < n; i++) {
+      values += std::to_string(tensor_data[i]);
+      if (i + 1 < n) values += ", ";
+    }
+    return values;
+  }());
+
   // Output first 64 output tensor values
   for (size_t i = 0; i < output_tensors.size(); i++) {
     MODEL_DEBUG("Output tensor {} values: {}", i, [&output_tensors, i]() {
