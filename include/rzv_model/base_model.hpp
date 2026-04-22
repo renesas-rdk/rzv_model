@@ -109,11 +109,13 @@ protected:
 
   virtual cv::Mat preprocess(const ModelInput & input);
   virtual cv::Mat fallback_preprocess(const ModelInput & input);
+  virtual bool get_letterbox_center_align() const { return true; }
   virtual cv::Mat software_preprocess(
     const ModelInput & input, bool imagenet_preprocess = true,
     const std::vector<float> mean = {0.485f, 0.456f, 0.406f},  // Mean for ImageNet models
-    const std::vector<float> std = {
-      0.229f, 0.224f, 0.225f});  // Standard deviation for ImageNet models
+    const std::vector<float> std =
+      {0.229f, 0.224f, 0.225f},  // Standard deviation for ImageNet models
+    bool center_align = true);
   virtual std::vector<cv::Mat> inference(const cv::Mat & processed);
   virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat> & output_tensors) = 0;
 

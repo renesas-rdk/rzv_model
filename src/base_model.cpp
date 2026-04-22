@@ -1074,7 +1074,7 @@ public:
   }
 
   std::tuple<cv::Mat, float, cv::Rect, float, bool> adjust_roi(
-    const cv::Mat & im, const cv::Rect & roi, float target_aspect_ratio)
+    const cv::Mat & im, const cv::Rect & roi, float target_aspect_ratio, bool center_align = true)
   {
     // Check if input is valid
     if (im.empty() || roi.width <= 0 || roi.height <= 0 || target_aspect_ratio <= 0) {
@@ -1119,13 +1119,13 @@ public:
         // Current ROI is too wide, need to add height padding
         int new_height = static_cast<int>(std::round(scaled_roi.width / target_aspect_ratio));
         int height_diff = new_height - scaled_roi.height;
-        adjusted_roi.y -= height_diff / 2;
+        adjusted_roi.y -= center_align ? height_diff / 2 : 0;
         adjusted_roi.height = new_height;
       } else {
         // Current ROI is too tall, need to add width padding
         int new_width = static_cast<int>(std::round(scaled_roi.height * target_aspect_ratio));
         int width_diff = new_width - scaled_roi.width;
-        adjusted_roi.x -= width_diff / 2;
+        adjusted_roi.x -= center_align ? width_diff / 2 : 0;
         adjusted_roi.width = new_width;
       }
 
@@ -1245,23 +1245,6 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
     return nullptr;
   }
 
-  // Re-calculate the transformation in case of software preprocessing
-  if (!pimpl_->transform_params_.processed) {
-    pimpl_->transform_params_ = Impl::TransformationParams();
-    pimpl_->transform_params_.original_size =
-      cv::Size(input.original_image.cols, input.original_image.rows);
-    pimpl_->transform_params_.original_roi = input.roi;
-    cv::Mat roi_img = input.original_image(input.roi);
-    auto [letterboxed, scale, padding] = letterbox(
-      roi_img, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
-      pimpl_->padding_color_, true, false);
-    pimpl_->transform_params_.preprocessed_roi_scale = scale;
-    pimpl_->transform_params_.preprocessed_roi_padding = padding;
-    pimpl_->transform_params_.processed = true;
-    pimpl_->transform_params_.sw_preprocess = true;
-    MODEL_DEBUG("Re-calculated transformation parameters for software preprocessing");
-  }
-
   // Output transformation parameters
   MODEL_DEBUG("-------- Transformation parameters --------");
   MODEL_DEBUG(
@@ -1369,7 +1352,8 @@ cv::Mat BaseModel::preprocess(const ModelInput & input)
     // Adjust the input image to match the expected dimensions
     auto [adjusted_img, original_img_scale, adjusted_roi, roi_scale, sw_crop] = pimpl_->adjust_roi(
       input.original_image, input.roi,
-      static_cast<float>(pimpl_->shape_info_.input_width()) / pimpl_->shape_info_.input_height());
+      static_cast<float>(pimpl_->shape_info_.input_width()) / pimpl_->shape_info_.input_height(),
+      get_letterbox_center_align());
     preprocessed = adjusted_img;
 
     // Store the transformation parameters
@@ -1401,7 +1385,10 @@ cv::Mat BaseModel::preprocess(const ModelInput & input)
       MODEL_WARN(
         "Hardware preprocessing failed, falling back to model-specific software preprocessing");
       preprocessed = fallback_preprocess(input);
-      pimpl_->transform_params_.processed = false;
+      // transform_params_ is set by software_preprocess; only clear it if fallback left it unset
+      if (!pimpl_->transform_params_.processed) {
+        pimpl_->transform_params_ = Impl::TransformationParams();
+      }
     } else {
       preprocessed = cv::Mat(1, output_size / sizeof(float), CV_32F, output_data);
     }
@@ -1409,7 +1396,10 @@ cv::Mat BaseModel::preprocess(const ModelInput & input)
     // Fallback to model-specific software preprocessing
     MODEL_DEBUG("No hardware preprocessing available, using software preprocessing");
     preprocessed = fallback_preprocess(input);
-    pimpl_->transform_params_.processed = false;
+    // transform_params_ is set by software_preprocess; only clear it if fallback left it unset
+    if (!pimpl_->transform_params_.processed) {
+      pimpl_->transform_params_ = Impl::TransformationParams();
+    }
   }
 
   return preprocessed;
@@ -1422,7 +1412,7 @@ cv::Mat BaseModel::fallback_preprocess(const ModelInput & input)
 
 cv::Mat BaseModel::software_preprocess(
   const ModelInput & input, bool imagenet_preprocess, std::vector<float> mean,
-  std::vector<float> std)
+  std::vector<float> std, bool center_align)
 {
   cv::Size target_size(get_shape_info().input_width(), get_shape_info().input_height());
 
@@ -1459,7 +1449,18 @@ cv::Mat BaseModel::software_preprocess(
   float ratio;
   cv::Rect padding;
   cv::Mat img_resized;
-  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size, pimpl_->padding_color_);
+  std::tie(img_resized, ratio, padding) =
+    letterbox(rgb_img, target_size, pimpl_->padding_color_, center_align);
+
+  // Save the transformation parameters for postprocessing
+  pimpl_->transform_params_ = Impl::TransformationParams();
+  pimpl_->transform_params_.original_size =
+    cv::Size(input.original_image.cols, input.original_image.rows);
+  pimpl_->transform_params_.original_roi = safe_roi;
+  pimpl_->transform_params_.preprocessed_roi_scale = ratio;
+  pimpl_->transform_params_.preprocessed_roi_padding = padding;
+  pimpl_->transform_params_.processed = true;
+  pimpl_->transform_params_.sw_preprocess = true;
 
   // Normalize image
   if (imagenet_preprocess) {
