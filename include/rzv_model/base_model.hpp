@@ -26,6 +26,9 @@
 
 namespace rzv_model
 {
+
+class DrpScheduler;
+
 struct ModelInput
 {
   cv::Mat original_image;
@@ -156,6 +159,7 @@ protected:
   std::shared_ptr<spdlog::logger> & logger() const;
 
 private:
+  friend class DrpScheduler;
   class Impl;
   std::unique_ptr<Impl> pimpl_;
 };
