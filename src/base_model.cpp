@@ -277,6 +277,9 @@ public:
   // Padding color for letterboxing
   cv::Scalar padding_color_;
 
+  // Whether the network expects BGR (true) or RGB (false) channel order.
+  bool bgr_input_ = false;
+
   // Structure to record transformation parameters for coordinate recovery
   struct TransformationParams
   {
@@ -1074,7 +1077,7 @@ public:
   }
 
   std::tuple<cv::Mat, float, cv::Rect, float, bool> adjust_roi(
-    const cv::Mat & im, const cv::Rect & roi, float target_aspect_ratio)
+    const cv::Mat & im, const cv::Rect & roi, float target_aspect_ratio, bool center_align = true)
   {
     // Check if input is valid
     if (im.empty() || roi.width <= 0 || roi.height <= 0 || target_aspect_ratio <= 0) {
@@ -1119,13 +1122,13 @@ public:
         // Current ROI is too wide, need to add height padding
         int new_height = static_cast<int>(std::round(scaled_roi.width / target_aspect_ratio));
         int height_diff = new_height - scaled_roi.height;
-        adjusted_roi.y -= height_diff / 2;
+        adjusted_roi.y -= center_align ? height_diff / 2 : 0;
         adjusted_roi.height = new_height;
       } else {
         // Current ROI is too tall, need to add width padding
         int new_width = static_cast<int>(std::round(scaled_roi.height * target_aspect_ratio));
         int width_diff = new_width - scaled_roi.width;
-        adjusted_roi.x -= width_diff / 2;
+        adjusted_roi.x -= center_align ? width_diff / 2 : 0;
         adjusted_roi.width = new_width;
       }
 
@@ -1245,23 +1248,6 @@ std::unique_ptr<ModelResult> BaseModel::predict(const ModelInput & input)
     return nullptr;
   }
 
-  // Re-calculate the transformation in case of software preprocessing
-  if (!pimpl_->transform_params_.processed) {
-    pimpl_->transform_params_ = Impl::TransformationParams();
-    pimpl_->transform_params_.original_size =
-      cv::Size(input.original_image.cols, input.original_image.rows);
-    pimpl_->transform_params_.original_roi = input.roi;
-    cv::Mat roi_img = input.original_image(input.roi);
-    auto [letterboxed, scale, padding] = letterbox(
-      roi_img, cv::Size(pimpl_->shape_info_.input_width(), pimpl_->shape_info_.input_height()),
-      pimpl_->padding_color_, true, false);
-    pimpl_->transform_params_.preprocessed_roi_scale = scale;
-    pimpl_->transform_params_.preprocessed_roi_padding = padding;
-    pimpl_->transform_params_.processed = true;
-    pimpl_->transform_params_.sw_preprocess = true;
-    MODEL_DEBUG("Re-calculated transformation parameters for software preprocessing");
-  }
-
   // Output transformation parameters
   MODEL_DEBUG("-------- Transformation parameters --------");
   MODEL_DEBUG(
@@ -1361,6 +1347,10 @@ void BaseModel::set_padding_color(const cv::Scalar & color)
   BaseModel::pimpl_->padding_color_ = color;
 }
 
+void BaseModel::set_bgr_input(bool bgr) { BaseModel::pimpl_->bgr_input_ = bgr; }
+
+bool BaseModel::get_bgr_input() const { return BaseModel::pimpl_->bgr_input_; }
+
 cv::Mat BaseModel::preprocess(const ModelInput & input)
 {
   cv::Mat preprocessed;
@@ -1369,7 +1359,8 @@ cv::Mat BaseModel::preprocess(const ModelInput & input)
     // Adjust the input image to match the expected dimensions
     auto [adjusted_img, original_img_scale, adjusted_roi, roi_scale, sw_crop] = pimpl_->adjust_roi(
       input.original_image, input.roi,
-      static_cast<float>(pimpl_->shape_info_.input_width()) / pimpl_->shape_info_.input_height());
+      static_cast<float>(pimpl_->shape_info_.input_width()) / pimpl_->shape_info_.input_height(),
+      get_letterbox_center_align());
     preprocessed = adjusted_img;
 
     // Store the transformation parameters
@@ -1401,7 +1392,10 @@ cv::Mat BaseModel::preprocess(const ModelInput & input)
       MODEL_WARN(
         "Hardware preprocessing failed, falling back to model-specific software preprocessing");
       preprocessed = fallback_preprocess(input);
-      pimpl_->transform_params_.processed = false;
+      // transform_params_ is set by software_preprocess; only clear it if fallback left it unset
+      if (!pimpl_->transform_params_.processed) {
+        pimpl_->transform_params_ = Impl::TransformationParams();
+      }
     } else {
       preprocessed = cv::Mat(1, output_size / sizeof(float), CV_32F, output_data);
     }
@@ -1409,7 +1403,10 @@ cv::Mat BaseModel::preprocess(const ModelInput & input)
     // Fallback to model-specific software preprocessing
     MODEL_DEBUG("No hardware preprocessing available, using software preprocessing");
     preprocessed = fallback_preprocess(input);
-    pimpl_->transform_params_.processed = false;
+    // transform_params_ is set by software_preprocess; only clear it if fallback left it unset
+    if (!pimpl_->transform_params_.processed) {
+      pimpl_->transform_params_ = Impl::TransformationParams();
+    }
   }
 
   return preprocessed;
@@ -1443,13 +1440,21 @@ cv::Mat BaseModel::software_preprocess(
   // Extract the ROI
   cv::Mat img = input.original_image(safe_roi).clone();
 
-  // Convert from YUV422 (YUYV) to RGB if needed
-  cv::Mat rgb_img;
+  // Convert to the channel order expected by the network
+  // RGB by default, BGR when bgr_input_ is set via set_bgr_input()
+  const bool want_bgr = pimpl_->bgr_input_;
+  cv::Mat network_img;
   if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
   {
-    cv::cvtColor(img, rgb_img, cv::COLOR_YUV2RGB_YUYV);
+    cv::cvtColor(img, network_img, want_bgr ? cv::COLOR_YUV2BGR_YUYV : cv::COLOR_YUV2RGB_YUYV);
   } else if (img.type() == CV_8UC3) {
-    cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
+    // Input is assumed to be BGR (OpenCV default). Pass through when the
+    // network wants BGR, otherwise swap channels to RGB.
+    if (want_bgr) {
+      network_img = img;
+    } else {
+      cv::cvtColor(img, network_img, cv::COLOR_BGR2RGB);
+    }
   } else {
     MODEL_ERROR("Unsupported image format: type={}", img.type());
     return cv::Mat();
@@ -1459,7 +1464,18 @@ cv::Mat BaseModel::software_preprocess(
   float ratio;
   cv::Rect padding;
   cv::Mat img_resized;
-  std::tie(img_resized, ratio, padding) = letterbox(rgb_img, target_size, pimpl_->padding_color_);
+  std::tie(img_resized, ratio, padding) =
+    letterbox(network_img, target_size, pimpl_->padding_color_, get_letterbox_center_align());
+
+  // Save the transformation parameters for postprocessing
+  pimpl_->transform_params_ = Impl::TransformationParams();
+  pimpl_->transform_params_.original_size =
+    cv::Size(input.original_image.cols, input.original_image.rows);
+  pimpl_->transform_params_.original_roi = safe_roi;
+  pimpl_->transform_params_.preprocessed_roi_scale = ratio;
+  pimpl_->transform_params_.preprocessed_roi_padding = padding;
+  pimpl_->transform_params_.processed = true;
+  pimpl_->transform_params_.sw_preprocess = true;
 
   // Normalize image
   if (imagenet_preprocess) {
