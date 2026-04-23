@@ -277,6 +277,9 @@ public:
   // Padding color for letterboxing
   cv::Scalar padding_color_;
 
+  // Whether the network expects BGR (true) or RGB (false) channel order.
+  bool bgr_input_ = false;
+
   // Structure to record transformation parameters for coordinate recovery
   struct TransformationParams
   {
@@ -1344,6 +1347,10 @@ void BaseModel::set_padding_color(const cv::Scalar & color)
   BaseModel::pimpl_->padding_color_ = color;
 }
 
+void BaseModel::set_bgr_input(bool bgr) { BaseModel::pimpl_->bgr_input_ = bgr; }
+
+bool BaseModel::get_bgr_input() const { return BaseModel::pimpl_->bgr_input_; }
+
 cv::Mat BaseModel::preprocess(const ModelInput & input)
 {
   cv::Mat preprocessed;
@@ -1433,13 +1440,22 @@ cv::Mat BaseModel::software_preprocess(
   // Extract the ROI
   cv::Mat img = input.original_image(safe_roi).clone();
 
-  // Convert from YUV422 (YUYV) to RGB if needed
-  cv::Mat rgb_img;
+  // Convert to the channel order expected by the network
+  // RGB by default, BGR when bgr_input_ is set via set_bgr_input()
+  const bool want_bgr = pimpl_->bgr_input_;
+  cv::Mat network_img;
   if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
   {
-    cv::cvtColor(img, rgb_img, cv::COLOR_YUV2RGB_YUYV);
+    cv::cvtColor(
+      img, network_img, want_bgr ? cv::COLOR_YUV2BGR_YUYV : cv::COLOR_YUV2RGB_YUYV);
   } else if (img.type() == CV_8UC3) {
-    cv::cvtColor(img, rgb_img, cv::COLOR_BGR2RGB);
+    // Input is assumed to be BGR (OpenCV default). Pass through when the
+    // network wants BGR, otherwise swap channels to RGB.
+    if (want_bgr) {
+      network_img = img;
+    } else {
+      cv::cvtColor(img, network_img, cv::COLOR_BGR2RGB);
+    }
   } else {
     MODEL_ERROR("Unsupported image format: type={}", img.type());
     return cv::Mat();
@@ -1450,7 +1466,7 @@ cv::Mat BaseModel::software_preprocess(
   cv::Rect padding;
   cv::Mat img_resized;
   std::tie(img_resized, ratio, padding) =
-    letterbox(rgb_img, target_size, pimpl_->padding_color_, center_align);
+    letterbox(network_img, target_size, pimpl_->padding_color_, center_align);
 
   // Save the transformation parameters for postprocessing
   pimpl_->transform_params_ = Impl::TransformationParams();

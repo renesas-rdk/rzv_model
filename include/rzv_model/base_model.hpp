@@ -88,6 +88,11 @@ public:
   bool is_loaded() const;
   const ModelShapeInfo & get_shape_info() const;
 
+  // Select channel order produced by preprocessing and expected by the network.
+  // Defaults to RGB; set true for models trained on BGR input.
+  void set_bgr_input(bool bgr);
+  bool get_bgr_input() const;
+
   template <typename ResultType>
   std::unique_ptr<ResultType> run(const ModelInput & input)
   {
