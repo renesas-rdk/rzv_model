@@ -1419,7 +1419,7 @@ cv::Mat BaseModel::fallback_preprocess(const ModelInput & input)
 
 cv::Mat BaseModel::software_preprocess(
   const ModelInput & input, bool imagenet_preprocess, std::vector<float> mean,
-  std::vector<float> std, bool center_align)
+  std::vector<float> std)
 {
   cv::Size target_size(get_shape_info().input_width(), get_shape_info().input_height());
 
@@ -1446,8 +1446,7 @@ cv::Mat BaseModel::software_preprocess(
   cv::Mat network_img;
   if (img.type() == CV_8UC2)  // YUV422 format has 2 channels
   {
-    cv::cvtColor(
-      img, network_img, want_bgr ? cv::COLOR_YUV2BGR_YUYV : cv::COLOR_YUV2RGB_YUYV);
+    cv::cvtColor(img, network_img, want_bgr ? cv::COLOR_YUV2BGR_YUYV : cv::COLOR_YUV2RGB_YUYV);
   } else if (img.type() == CV_8UC3) {
     // Input is assumed to be BGR (OpenCV default). Pass through when the
     // network wants BGR, otherwise swap channels to RGB.
@@ -1466,7 +1465,7 @@ cv::Mat BaseModel::software_preprocess(
   cv::Rect padding;
   cv::Mat img_resized;
   std::tie(img_resized, ratio, padding) =
-    letterbox(network_img, target_size, pimpl_->padding_color_, center_align);
+    letterbox(network_img, target_size, pimpl_->padding_color_, get_letterbox_center_align());
 
   // Save the transformation parameters for postprocessing
   pimpl_->transform_params_ = Impl::TransformationParams();
