@@ -24,9 +24,22 @@ add_library(${PROJECT_NAME} SHARED
   src/utils.cpp
 )
 
-# suppress warnings for wrapper files
-set_source_files_properties(src/platform/MeraDrpRuntimeWrapper.cpp PROPERTIES COMPILE_OPTIONS -w)
-set_source_files_properties(src/platform/PreRuntimeV2H.cpp PROPERTIES COMPILE_OPTIONS -w)
+# Vendor (Renesas) platform sources: suppress warnings. These files are
+# supplied by the SDK.
+#
+# PreRuntimeV2H.cpp contains a latent UB that manifests when compiled at
+# optimization levels below -O3. Force -O3 on the vendor file 
+# so Debug / RelWithDebInfo builds still produce correct output.
+set_source_files_properties(
+  src/platform/MeraDrpRuntimeWrapper.cpp
+  PROPERTIES
+    COMPILE_OPTIONS "-w"
+)
+set_source_files_properties(
+  src/platform/PreRuntimeV2H.cpp
+  PROPERTIES
+    COMPILE_OPTIONS "-w;-O3;-DNDEBUG"
+)
 
 # include directories
 target_include_directories(${PROJECT_NAME} PUBLIC
