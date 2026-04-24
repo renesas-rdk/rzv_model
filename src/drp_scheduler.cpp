@@ -105,8 +105,8 @@ void DrpScheduler::worker_loop()
     {
       std::lock_guard<std::mutex> lock(mutex_);
       *item.done_flag = true;
+      item.done_cv->notify_one();
     }
-    item.done_cv->notify_one();
   }
 }
 
