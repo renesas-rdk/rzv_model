@@ -65,6 +65,11 @@ DrpScheduler::DrpResult DrpScheduler::submit_drp_work(BaseModel * model, const M
   return result;
 }
 
+std::unique_lock<std::mutex> DrpScheduler::acquire_exclusive_access()
+{
+  return std::unique_lock<std::mutex>(drp_mutex_);
+}
+
 void DrpScheduler::worker_loop()
 {
   while (true) {
@@ -81,23 +86,28 @@ void DrpScheduler::worker_loop()
       queue_.pop();
     }
 
-    // Execute preprocess + inference on this dedicated worker thread
-    // This serializes all DRP-AI hardware access
-    auto preprocess_start = std::chrono::high_resolution_clock::now();
-    item.result->preprocessed = item.model->preprocess(*item.input);
-    auto preprocess_end = std::chrono::high_resolution_clock::now();
-    item.result->preprocess_ms =
-      std::chrono::duration<float, std::milli>(preprocess_end - preprocess_start).count();
+    {
+      // Execute preprocess + inference on this dedicated worker thread. The
+      // same DRP-AI gate is also used by model loading, so address conversion
+      // cannot race with an active preprocess/inference operation.
+      auto drp_lock = acquire_exclusive_access();
 
-    if (item.result->preprocessed.empty()) {
-      item.result->success = false;
-    } else {
-      auto inference_start = std::chrono::high_resolution_clock::now();
-      item.result->output_tensors = item.model->inference(item.result->preprocessed);
-      auto inference_end = std::chrono::high_resolution_clock::now();
-      item.result->inference_ms =
-        std::chrono::duration<float, std::milli>(inference_end - inference_start).count();
-      item.result->success = true;
+      auto preprocess_start = std::chrono::high_resolution_clock::now();
+      item.result->preprocessed = item.model->preprocess(*item.input);
+      auto preprocess_end = std::chrono::high_resolution_clock::now();
+      item.result->preprocess_ms =
+        std::chrono::duration<float, std::milli>(preprocess_end - preprocess_start).count();
+
+      if (item.result->preprocessed.empty()) {
+        item.result->success = false;
+      } else {
+        auto inference_start = std::chrono::high_resolution_clock::now();
+        item.result->output_tensors = item.model->inference(item.result->preprocessed);
+        auto inference_end = std::chrono::high_resolution_clock::now();
+        item.result->inference_ms =
+          std::chrono::duration<float, std::milli>(inference_end - inference_start).count();
+        item.result->success = true;
+      }
     }
 
     // Signal the caller that DRP work is done — caller can now run postprocess

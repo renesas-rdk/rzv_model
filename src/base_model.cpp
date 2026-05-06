@@ -1200,7 +1200,9 @@ bool BaseModel::load(const std::string & model_path)
     }
   }
 
+  auto drp_lock = DrpScheduler::get_instance().acquire_exclusive_access();
   bool load_success = pimpl_->load_model(path_to_use);
+  drp_lock.unlock();
 
   if (load_success && !pimpl_->shape_info_.input_shape.empty()) {
     extract_model_specific_shapes(pimpl_->shape_info_);

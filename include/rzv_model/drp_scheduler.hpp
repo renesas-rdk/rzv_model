@@ -60,6 +60,12 @@ public:
   // next DRP job.
   DrpResult submit_drp_work(BaseModel * model, const ModelInput & input);
 
+  // Acquire exclusive access to DRP-AI runtime operations. Model loading and
+  // scheduler-driven preprocess/inference must share this gate because the
+  // vendor runtime address-conversion calls are not safe while another DRP-AI
+  // operation is active.
+  std::unique_lock<std::mutex> acquire_exclusive_access();
+
 private:
   DrpScheduler();
 
@@ -76,6 +82,7 @@ private:
 
   std::queue<WorkItem> queue_;
   std::mutex mutex_;
+  std::mutex drp_mutex_;
   std::condition_variable queue_cv_;
   std::thread worker_thread_;
   bool shutdown_ = false;
