@@ -15,7 +15,7 @@ DRP-AI consists of AI-MAC (multiply-accumulate processor) and DRP (reconfigurabl
 ### Base Framework
 - Abstracted model interface with hardware acceleration support
 - Common preprocessing and postprocessing utilities
-- DRP-AI runtime integration
+- DRP-AI runtime integration (DRP-AI runtime of RUHMI MPU DRP-AI3, `src/platform/DrpAiRuntimeWrapper.cpp`)
 - Support for YUV422 and RGB image formats
 
 ## Architecture
@@ -24,6 +24,49 @@ The package follows a modular architecture:
 - Base Model: `BaseModel` class providing common functionality
 - Model-specific implementations inheriting from base classes
 - Utility functions for image processing and data conversion
+
+## Model Files
+
+`rzv_model` loads models compiled with RUHMI MPU DRP-AI3. Models compiled with
+DRP-AI TVM (`mera.plan`, `deploy.so`) are not supported.
+
+A model folder needs only the files that the runtime reads:
+
+```text
+my_model/
+├── addr_map.txt
+├── aimac_cmd.bin
+├── aimac_desc.bin
+├── aimac_param_cmd.bin
+├── aimac_param_desc.bin
+├── data_in_list.txt
+├── data_out_list.txt
+├── drp_config.mem
+├── drp_desc.bin
+├── drp_param.bin
+├── drp_param_info.txt
+├── prepost_auto.yaml
+├── weight.bin
+└── preprocess/          # optional; CPU pre-processing is used without it
+    ├── addr_map.txt
+    ├── aimac_cmd.bin
+    ├── aimac_desc.bin
+    ├── aimac_param_cmd.bin
+    ├── aimac_param_desc.bin
+    ├── drp_config.mem
+    ├── drp_desc.bin
+    ├── drp_param.bin
+    ├── drp_param_info.txt
+    └── weight.bin
+```
+
+The other files that the compiler writes (`addr_map.yaml`, `drp_lib_info.txt`,
+`drp_param.txt`, `<model>_addr_map.txt`, `preprocess/preprocess.yaml`, and the
+`.png`/`.xlsx` reports) are not needed at runtime.
+
+Each model and its pre-processing are placed in the DRP-AI memory area at
+16 MB-aligned addresses, based on `addr_map.txt`. All models of one process
+must fit in this area (512 MB with the default RZ/V2H RDK device tree).
 
 ## Usage
 
@@ -121,5 +164,5 @@ make or CMake when ROS2 dependencies.
 ## Dependencies
 
 - OpenCV
-- Renesas DRP-AI Runtime
+- DRP-AI driver (`/dev/drpai0`); the DRP-AI runtime of RUHMI MPU DRP-AI3 is built into the package
 - Memory Manager (MMNgr)

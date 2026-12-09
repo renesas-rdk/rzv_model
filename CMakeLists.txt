@@ -13,11 +13,9 @@ find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn)
 find_package(spdlog REQUIRED)
 find_package(fmt REQUIRED)
 
-add_definitions(-DMERA_DRP_RUNTIME)
-
 # create target
 add_library(${PROJECT_NAME} SHARED
-  src/platform/MeraDrpRuntimeWrapper.cpp
+  src/platform/DrpAiRuntimeWrapper.cpp
   src/platform/PreRuntimeV2H.cpp
   src/base_model.cpp
   src/drp_scheduler.cpp
@@ -25,13 +23,13 @@ add_library(${PROJECT_NAME} SHARED
 )
 
 # Vendor (Renesas) platform sources: suppress warnings. These files are
-# supplied by the SDK.
+# copied from RUHMI MPU DRP-AI3 ($REPO_ROOT/apps).
 #
 # PreRuntimeV2H.cpp contains a latent UB that manifests when compiled at
 # optimization levels below -O3. Force -O3 on the vendor file 
 # so Debug / RelWithDebInfo builds still produce correct output.
 set_source_files_properties(
-  src/platform/MeraDrpRuntimeWrapper.cpp
+  src/platform/DrpAiRuntimeWrapper.cpp
   PROPERTIES
     COMPILE_OPTIONS "-w"
 )
@@ -48,27 +46,19 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 )
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/platform>
-  $<BUILD_INTERFACE:$ENV{TVM_HOME}/include>
-  $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/dlpack/include>
-  $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/dmlc-core/include>
-  $<BUILD_INTERFACE:$ENV{TVM_HOME}/3rdparty/compiler-rt>
-  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/asio/asio/include>
-  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/apps/include>
 )
 
 target_link_libraries(${PROJECT_NAME}
   ${OpenCV_LIBRARIES}
   mmngr
   mmngrbuf
-  mera2_runtime
-  mera2_plan_io
-  drp_tvm_rt
+  pthread
   spdlog
   fmt
 )
 
-# Enable DRP-AI accelerated inference mode for Renesas RZ/V series
-target_compile_definitions(${PROJECT_NAME} PUBLIC KDLDRPAI)
+# RUHMI MPU DRP-AI3 runtime and pre-processing runtime for RZ/V2H
+target_compile_definitions(${PROJECT_NAME} PRIVATE V2H)
 
 # Optimize for ARM Cortex-A55 architecture
 target_compile_options(${PROJECT_NAME} PRIVATE -mtune=cortex-a55)
