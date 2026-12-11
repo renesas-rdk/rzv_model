@@ -41,12 +41,14 @@ extern "C" {
 // Suppress warnings from DRPAI headers
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
-#include "platform/MeraDrpRuntimeWrapper.h"
+#include "platform/DrpAiRuntimeWrapper.h"
+#include "platform/Fp16Utils.h"
 #include "platform/PreRuntime.h"
 #pragma GCC diagnostic pop
 
-// Parse TVM JSON model
+// Parse the model metadata files
 #include <fstream>
+#include <regex>
 #include <sstream>
 
 namespace rzv_model
@@ -65,7 +67,7 @@ class BaseModel::Impl
 {
 public:
   PreRuntime * pre_runtime_;
-  MeraDrpRuntimeWrapper * drp_runtime_;
+  DrpAiRuntimeWrapper * drp_runtime_;
 
   Impl()
   {
@@ -87,7 +89,7 @@ public:
 
     // Initialize the runtime objects
     pre_runtime_ = new PreRuntime();
-    drp_runtime_ = new MeraDrpRuntimeWrapper();
+    drp_runtime_ = new DrpAiRuntimeWrapper();
 
     // Use the singleton instance
     if (!Drpai::get_instance().initialize()) {
@@ -261,6 +263,15 @@ public:
   std::shared_ptr<spdlog::logger> logger_;
   std::unique_ptr<DmaBuffer> drpai_buffer_ = allocate_dma_buffer(DRPAI_BUFFER_SIZE);
   std::vector<cv::Mat> output_tensors_;
+
+  // Output names of the model (with the "_post" suffix of the DRP-AI runtime), in the
+  // order of the ONNX model outputs
+  std::vector<std::string> output_names_;
+  // output_order_[i] = DRP-AI runtime output index of the i-th model output
+  std::vector<int32_t> output_order_;
+  // Input data type of the DRP-AI model (FP32 or FP16)
+  InOutDataType input_type_ = InOutDataType::FLOAT32;
+  std::vector<uint16_t> input_fp16_;
   bool drpai_preprocess_loaded_ = false;
   bool drpai_model_loaded_ = false;
   ModelShapeInfo shape_info_;
@@ -632,8 +643,72 @@ public:
       return false;
     }
 
+    auto input_info = drp_runtime_->GetInputInfo();
+    if (!input_info.empty()) {
+      input_type_ = std::get<2>(input_info[0]);
+    }
+    resolve_output_order();
+
     drpai_model_loaded_ = true;
     return true;
+  }
+
+  // The DRP-AI runtime may list the outputs in another order than the ONNX model.
+  // Map them by name so that output_tensors_ keeps the ONNX output order.
+  void resolve_output_order()
+  {
+    auto output_info = drp_runtime_->GetOutputInfo();
+    const int32_t num_output = static_cast<int32_t>(output_info.size());
+
+    output_order_.clear();
+    if (output_names_.size() == output_info.size()) {
+      for (const auto & name : output_names_) {
+        int32_t index = -1;
+        for (int32_t i = 0; i < num_output; i++) {
+          if (std::get<0>(output_info[i]) == name) {
+            index = i;
+            break;
+          }
+        }
+        if (index < 0) {
+          logger_->warn("Output {} not found in the DRP-AI runtime outputs", name);
+          output_order_.clear();
+          break;
+        }
+        output_order_.push_back(index);
+      }
+    } else if (!output_names_.empty()) {
+      logger_->warn(
+        "The model metadata lists {} outputs, the DRP-AI runtime {}", output_names_.size(),
+        output_info.size());
+    }
+
+    if (output_order_.empty()) {
+      logger_->warn("Using the output order of the DRP-AI runtime");
+      for (int32_t i = 0; i < num_output; i++) {
+        output_order_.push_back(i);
+      }
+    }
+    for (size_t i = 0; i < output_order_.size(); i++) {
+      logger_->debug(
+        "Model output {} = runtime output {} ({})", i, output_order_[i],
+        std::get<0>(output_info[output_order_[i]]));
+    }
+  }
+
+  void set_input(const cv::Mat & processed)
+  {
+    if (input_type_ == InOutDataType::FLOAT16) {
+      const float * src = processed.ptr<float>();
+      const size_t count = processed.total() * processed.channels();
+      input_fp16_.resize(count);
+      for (size_t i = 0; i < count; i++) {
+        input_fp16_[i] = fp16_utils::from_float(src[i]);
+      }
+      drp_runtime_->SetInput(0, input_fp16_.data());
+    } else {
+      drp_runtime_->SetInput(0, processed.ptr<float>());
+    }
   }
 
   bool load_model(const std::string & model_path)
@@ -646,9 +721,9 @@ public:
       return false;
     }
 
-    // First load and parse the model JSON to extract shape information
+    // First parse the model metadata files to extract shape information
     if (!inspect_model_shapes(model_path)) {
-      logger_->warn("Failed to parse model shapes from JSON, using defaults");
+      logger_->warn("Failed to parse model shapes from the model metadata, using defaults");
       // Continue loading even if shape inspection fails
     }
 
@@ -714,10 +789,7 @@ public:
     return aligned_size;
   }
 
-  float convert_float16_to_float32(uint16_t a)
-  {
-    return __extendXfYf2__<uint16_t, uint16_t, 10, float, uint32_t, 23>(a);
-  }
+  float convert_float16_to_float32(uint16_t a) { return fp16_utils::to_float(a); }
 
   void get_result()
   {
@@ -728,9 +800,9 @@ public:
 
     std::vector<cv::Mat> output_tensors;
 
-    int32_t num_output = drp_runtime_->GetNumOutput();
+    int32_t num_output = static_cast<int32_t>(output_order_.size());
     for (int32_t i = 0; i < num_output; i++) {
-      output = drp_runtime_->GetOutput(i);
+      output = drp_runtime_->GetOutput(output_order_[i]);
       output_type = std::get<0>(output);
       output_data = std::get<1>(output);
       output_cnt = std::get<2>(output);
@@ -792,286 +864,139 @@ public:
     logger_->debug("Generated {} output tensors", output_tensors_.size());
   }
 
+  static std::string shape_to_string(const std::vector<int64_t> & shape)
+  {
+    std::string str;
+    for (size_t i = 0; i < shape.size(); i++) {
+      str += std::to_string(shape[i]);
+      if (i + 1 < shape.size()) str += ",";
+    }
+    return str;
+  }
+
+  // Parse a data_in_list.txt / data_out_list.txt file of the DRP-AI Translator:
+  //   Output_node_name: <name>
+  //            Address: <hex>
+  //            Channel: <C>
+  //            Width  : <W>
+  //            Height : <H>
+  // Returns (name, [1, C, H, W]) for each node, in file order.
+  std::vector<std::pair<std::string, std::vector<int64_t>>> parse_data_list(
+    const std::string & path)
+  {
+    std::vector<std::pair<std::string, std::vector<int64_t>>> nodes;
+    std::ifstream file(path);
+    if (!file.is_open()) {
+      return nodes;
+    }
+    static const std::regex name_re(R"re(^\s*(Input|Output)_node_name\s*:\s*(\S+))re");
+    static const std::regex value_re(R"re(^\s*(Channel|Width|Height)\s*:\s*(\d+))re");
+    std::string line;
+    int64_t c = 0, w = 0, h = 0;
+    std::string name;
+    auto flush = [&]() {
+      if (!name.empty()) {
+        nodes.push_back({name, {1, c, h, w}});
+      }
+      name.clear();
+      c = w = h = 0;
+    };
+    std::smatch m;
+    while (std::getline(file, line)) {
+      if (std::regex_search(line, m, name_re)) {
+        flush();
+        name = m[2];
+      } else if (std::regex_search(line, m, value_re)) {
+        int64_t value = std::stoll(m[2]);
+        if (m[1] == "Channel") {
+          c = value;
+        } else if (m[1] == "Width") {
+          w = value;
+        } else {
+          h = value;
+        }
+      }
+    }
+    flush();
+    return nodes;
+  }
+
+  // Parse the output_from_post section of prepost_auto.yaml (ONNX output order, with the
+  // "_post" names of the DRP-AI runtime and the shape without the batch dimension).
+  std::vector<std::pair<std::string, std::vector<int64_t>>> parse_prepost_outputs(
+    const std::string & path)
+  {
+    std::vector<std::pair<std::string, std::vector<int64_t>>> nodes;
+    std::ifstream file(path);
+    if (!file.is_open()) {
+      return nodes;
+    }
+    static const std::regex section_re(R"re(^([A-Za-z_]+)\s*:)re");
+    static const std::regex name_re(R"re(^\s*name\s*:\s*"([^"]+)")re");
+    static const std::regex shape_re(R"re(^\s*shape\s*:\s*\[([^\]]*)\])re");
+    bool in_section = false;
+    std::string line;
+    std::smatch m;
+    while (std::getline(file, line)) {
+      if (std::regex_search(line, m, section_re)) {
+        in_section = (m[1] == "output_from_post");
+        continue;
+      }
+      if (!in_section) {
+        continue;
+      }
+      if (std::regex_search(line, m, name_re)) {
+        nodes.push_back({m[1], {}});
+      } else if (std::regex_search(line, m, shape_re) && !nodes.empty()) {
+        std::vector<int64_t> shape = {1};
+        std::stringstream ss(m[1]);
+        std::string dim;
+        while (std::getline(ss, dim, ',')) {
+          shape.push_back(std::stoll(dim));
+        }
+        nodes.back().second = shape;
+      }
+    }
+    return nodes;
+  }
+
   bool inspect_model_shapes(const std::string & model_path)
   {
-    std::string json_path = model_path + "/deploy.json";  // mera1
-
-    // If this is the mera2 model, override the path of deploy.json
-    const std::string plan_file = model_path + "/mera.plan";
-    std::ifstream plan_fd(plan_file);
-    if (plan_fd.good()) {
-      // Read entire file
-      std::stringstream plan_buffer;
-      plan_buffer << plan_fd.rdbuf();
-      std::string plan_content = plan_buffer.str();
-
-      // Look for the binaries_location key
-      std::string search_key = "\"binaries_location\":";
-      size_t pos = plan_content.find(search_key);
-      if (pos != std::string::npos) {
-        // Move past the key and find the opening quote
-        pos += search_key.length();
-        size_t start_quote = plan_content.find("\"", pos);
-        if (start_quote != std::string::npos) {
-          // Find the closing quote
-          size_t end_quote = plan_content.find("\"", start_quote + 1);
-
-          if (end_quote != std::string::npos) {
-            json_path = model_path + "/" +
-                        plan_content.substr(start_quote + 1, end_quote - start_quote - 1) +
-                        "/deploy.json";
-          }
-        }
-      }
-
-      if (json_path == model_path + "/deploy.json") {
-        logger_->warn("Could not find binaries_location in mera.plan with MERA 2 model");
-        return false;
-      }
-    }
-
-    std::ifstream json_file(json_path);
-    if (!json_file.is_open()) {
-      logger_->warn("Could not open model JSON file: {}", json_path.c_str());
-      return false;
-    }
+    shape_info_ = ModelShapeInfo();
+    output_names_.clear();
 
     try {
-      // Simple JSON parsing without external libraries
-      std::string line;
-      std::string json_content;
-      while (std::getline(json_file, line)) {
-        json_content += line;
+      // Input: data_in_list.txt ([1, C, H, W])
+      auto inputs = parse_data_list(model_path + "/data_in_list.txt");
+      if (inputs.empty()) {
+        logger_->warn("Could not read the model input from {}/data_in_list.txt", model_path);
+      } else {
+        shape_info_.input_shape = inputs[0].second;
+        shape_info_.input_dtype = "float32";
+        logger_->info("Model input shape: {}", shape_to_string(shape_info_.input_shape));
       }
 
-      logger_->debug("Parsing model info from JSON file: {}", json_path.c_str());
-
-      // Parse input index (directly from arg_nodes array)
-      std::vector<int> input_indices;
-      size_t arg_pos = json_content.find("\"arg_nodes\"");
-      if (arg_pos != std::string::npos) {
-        size_t arg_array_start = json_content.find("[", arg_pos);
-        size_t arg_array_end = json_content.find("]", arg_array_start);
-
-        if (arg_array_start != std::string::npos && arg_array_end != std::string::npos) {
-          std::string arg_array =
-            json_content.substr(arg_array_start + 1, arg_array_end - arg_array_start - 1);
-          std::stringstream ss(arg_array);
-          int idx;
-          while (ss >> idx) {
-            input_indices.push_back(idx);
-            if (ss.peek() == ',') ss.ignore();
-          }
-        }
+      // Outputs: prepost_auto.yaml keeps the ONNX output order; data_out_list.txt lists the
+      // outputs in the order of the DRP-AI runtime, which can differ.
+      auto outputs = parse_prepost_outputs(model_path + "/prepost_auto.yaml");
+      if (outputs.empty()) {
+        logger_->warn(
+          "Could not read the model outputs from {}/prepost_auto.yaml, using data_out_list.txt",
+          model_path);
+        outputs = parse_data_list(model_path + "/data_out_list.txt");
       }
-
-      if (input_indices.empty()) {
-        logger_->error("No input indices found in arg_nodes");
-        return false;
-      }
-
-      // Parse output indices (from heads array)
-      std::vector<int> output_indices;
-      int max_output_idx = -1;
-
-      size_t heads_pos = json_content.find("\"heads\"");
-      if (heads_pos != std::string::npos) {
-        // Find the opening bracket of the heads array
-        size_t opening_bracket = json_content.find("[", heads_pos);
-        if (opening_bracket != std::string::npos) {
-          size_t pos = opening_bracket;
-
-          // Now find each nested array within heads
-          while ((pos = json_content.find("[", pos + 1)) != std::string::npos) {
-            // Check if we're still within the heads section
-            if (
-              json_content.find("attrs", heads_pos) != std::string::npos &&
-              pos > json_content.find("attrs", heads_pos)) {
-              break;  // We've reached the attrs section
-            }
-
-            // Extract the content of this subarray
-            size_t subarray_end = json_content.find("]", pos);
-            if (subarray_end == std::string::npos) break;
-
-            std::string subarray = json_content.substr(pos + 1, subarray_end - pos - 1);
-
-            // Split the subarray string by commas to get each value
-            std::vector<int> subarray_values;
-            std::stringstream ss(subarray);
-            std::string value;
-            while (std::getline(ss, value, ',')) {
-              // Remove whitespace
-              value.erase(
-                std::remove_if(value.begin(), value.end(), [](char c) { return std::isspace(c); }),
-                value.end());
-
-              if (!value.empty()) {
-                try {
-                  subarray_values.push_back(std::stoi(value));
-                } catch (const std::exception & e) {
-                  logger_->error("Failed to parse head value: {}", e.what());
-                }
-              }
-            }
-
-            // We need at least two values: node_idx and output_idx
-            if (subarray_values.size() >= 2) {
-              // int node_idx = subarray_values[0];
-              int output_idx = subarray_values[1];
-
-              // Use the second value (output index) for shape mapping
-              output_indices.push_back(output_idx);
-
-              // Update max_output_idx
-              if (output_idx > max_output_idx) {
-                max_output_idx = output_idx;
-              }
-            }
-
-            // Check for the end of the heads array
-            pos = subarray_end;
-            if (pos + 1 < json_content.length() && json_content[pos + 1] == ']') {
-              break;  // End of the heads array
-            }
-          }
-        }
-      }
-
-      if (output_indices.empty()) {
-        logger_->error("No output indices found in heads");
-        return false;
-      }
-
-      // Find and parse shapes section
-      size_t shape_pos = json_content.find("\"shape\"");
-      if (shape_pos != std::string::npos) {
-        size_t list_shape_start = json_content.find("[", shape_pos);
-        size_t list_shape_end = json_content.find("]", list_shape_start);
-
-        if (
-          json_content.find("list_shape", shape_pos) != std::string::npos &&
-          list_shape_start != std::string::npos && list_shape_end != std::string::npos) {
-          // The shapes array is after "list_shape"
-          size_t shapes_array_start = json_content.find("[", list_shape_start + 1);
-
-          if (shapes_array_start != std::string::npos) {
-            // Find matching bracket for shapes array
-            int bracket_count = 1;
-            size_t pos = shapes_array_start + 1;
-
-            while (pos < json_content.length() && bracket_count > 0) {
-              if (json_content[pos] == '[')
-                bracket_count++;
-              else if (json_content[pos] == ']')
-                bracket_count--;
-              pos++;
-            }
-
-            if (bracket_count == 0) {
-              // Extract the shapes content
-              std::string shapes_content =
-                json_content.substr(shapes_array_start, pos - shapes_array_start);
-
-              // Parse each shape array
-              std::vector<std::vector<int64_t>> all_shapes;
-              pos = 0;
-
-              while ((pos = shapes_content.find("[", pos + 1)) != std::string::npos) {
-                size_t shape_end = shapes_content.find("]", pos);
-                if (shape_end == std::string::npos) break;
-
-                // Check if this is an empty array "[]"
-                if (shape_end == pos + 1) {
-                  // Empty array - add an empty vector
-                  all_shapes.push_back(std::vector<int64_t>());
-                } else {
-                  // Regular shape array with dimensions
-                  std::string shape_str = shapes_content.substr(pos + 1, shape_end - pos - 1);
-                  std::vector<int64_t> shape_dims;
-                  std::stringstream ss(shape_str);
-                  int64_t dim;
-
-                  while (ss >> dim) {
-                    shape_dims.push_back(dim);
-                    // Skip commas
-                    if (ss.peek() == ',') ss.ignore();
-                  }
-
-                  all_shapes.push_back(shape_dims);
-                }
-                pos = shape_end;
-              }
-
-              // Calculate correction for output indices only
-              int shapes_count = static_cast<int>(all_shapes.size());
-              int shape_correction = 0;
-
-              // Map max output node index to the last shape in the array
-              if (max_output_idx >= 0 && max_output_idx != shapes_count - 1) {
-                shape_correction = (shapes_count - 1) - max_output_idx;
-                logger_->debug("Output shape correction: {}", shape_correction);
-              }
-
-              // Process input shapes - NO CORRECTION (use original indices)
-              for (int input_idx : input_indices) {
-                // Use original index for inputs, no correction
-                if (input_idx >= 0 && input_idx < static_cast<int>(all_shapes.size())) {
-                  shape_info_.input_shape = all_shapes[input_idx];
-                  shape_info_.input_dtype = "float32";  // Default
-
-                  std::string shape_str = "[";
-                  for (size_t i = 0; i < shape_info_.input_shape.size(); i++) {
-                    shape_str += std::to_string(shape_info_.input_shape[i]);
-                    if (i < shape_info_.input_shape.size() - 1) shape_str += ",";
-                  }
-                  shape_str += "]";
-
-                  logger_->info("Model input shape: {}", shape_str.c_str());
-                  break;  // Only use the first input for now
-                }
-              }
-
-              // Process output shapes - APPLY CORRECTION
-              shape_info_.output_shapes.clear();
-              shape_info_.output_dtypes.clear();
-
-              for (size_t i = 0; i < output_indices.size(); i++) {
-                int output_idx = output_indices[i];
-                int corrected_idx = output_idx + shape_correction;
-
-                if (corrected_idx >= 0 && corrected_idx < static_cast<int>(all_shapes.size())) {
-                  // Check if this is an empty shape
-                  if (all_shapes[corrected_idx].empty()) {
-                    continue;
-                  }
-
-                  shape_info_.output_shapes.push_back(all_shapes[corrected_idx]);
-                  shape_info_.output_dtypes.push_back("float32");  // Default
-
-                  std::string shape_str = "[";
-                  for (size_t j = 0; j < shape_info_.output_shapes.back().size(); j++) {
-                    shape_str += std::to_string(shape_info_.output_shapes.back()[j]);
-                    if (j < shape_info_.output_shapes.back().size() - 1) shape_str += ",";
-                  }
-                  shape_str += "]";
-
-                  logger_->info("Model output {} shape: {}", i, shape_str.c_str());
-                  logger_->debug(
-                    "Output index {} (corrected {}) shape: {}", output_idx, corrected_idx,
-                    shape_str.c_str());
-                } else {
-                  logger_->warn("Output index {} out of range", corrected_idx);
-                }
-              }
-            }
-          }
-        }
+      for (const auto & output : outputs) {
+        output_names_.push_back(output.first);
+        shape_info_.output_shapes.push_back(output.second);
+        shape_info_.output_dtypes.push_back("float32");
+        logger_->info(
+          "Model output {} shape: {} ({})", shape_info_.output_shapes.size() - 1,
+          shape_to_string(output.second), output.first);
       }
 
       return !shape_info_.input_shape.empty() && !shape_info_.output_shapes.empty();
     } catch (const std::exception & e) {
-      logger_->error("Error parsing model JSON: {}", e.what());
+      logger_->error("Error parsing the model metadata: {}", e.what());
       return false;
     }
   }
@@ -1507,7 +1432,7 @@ cv::Mat BaseModel::software_preprocess(
 
 std::vector<cv::Mat> BaseModel::inference(const cv::Mat & processed)
 {
-  pimpl_->drp_runtime_->SetInput(0, processed.ptr<float>());
+  pimpl_->set_input(processed);
   pimpl_->drp_runtime_->Run();
 
   pimpl_->get_result();
